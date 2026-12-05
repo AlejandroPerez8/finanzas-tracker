@@ -65,38 +65,23 @@ export function crearCliente({
   if (!token || token.length < 32)
     throw new ErrorSync('token_invalido', false, 'El token debe tener al menos 32 caracteres');
 
-  // El token va en el cuerpo de un POST: en la URL quedaría en registros de servidores y proxies.
-  // Un Code.gs anterior a 5.2 solo acepta acciones por GET; se detecta una vez y se recuerda.
-  let usarGet = false;
+  // El token va SIEMPRE en el cuerpo de un POST: en la URL quedaría en registros de servidores y
+  // proxies. (Hasta 6.0 había un modo GET para scripts anteriores a 5.2; desde 6.1 ya no existe.)
+  const unaVez = (params) => peticion(params);
 
-  async function unaVez(params) {
-    try {
-      return await peticion(params, usarGet);
-    } catch (err) {
-      if (usarGet || err.codigo !== 'bad_request') throw err;
-      usarGet = true;
-      return peticion(params, true);
-    }
-  }
-
-  async function peticion(params, porGet) {
+  async function peticion(params) {
     const ctl = new AbortController();
     const reloj = setTimeout(() => ctl.abort(), timeoutMs);
     let res;
     try {
-      res = porGet
-        ? await hacerFetch(`${url}?${new URLSearchParams({ ...params, token })}`, {
-            redirect: 'follow',
-            signal: ctl.signal,
-          })
-        : await hacerFetch(url, {
-            method: 'POST',
-            // text/plain evita el preflight de CORS, que Apps Script no responde.
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ ...params, token }),
-            redirect: 'follow',
-            signal: ctl.signal,
-          });
+      res = await hacerFetch(url, {
+        method: 'POST',
+        // text/plain evita el preflight de CORS, que Apps Script no responde.
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...params, token }),
+        redirect: 'follow',
+        signal: ctl.signal,
+      });
     } catch (err) {
       throw new ErrorSync(
         err.name === 'AbortError' ? 'timeout' : 'red',
@@ -162,6 +147,7 @@ function mensajeError(codigo) {
       rate_limited: 'Demasiadas consultas; se reintentará',
       bad_request: 'Petición rechazada',
       internal: 'Error interno del script',
+      use_post: 'El script pide POST: actualiza la app',
     }[codigo] ?? `Error del script: ${codigo}`
   );
 }
@@ -212,7 +198,14 @@ export async function sincronizar({
       }
       const { resultado } = procesarMensaje(
         datos,
-        { rowId: v.rowId, fuente: v.source, recibidoEn: v.receivedAt, textoRelevante: v.textoRelevante },
+        {
+          rowId: v.rowId,
+          fuente: v.source,
+          recibidoEn: v.receivedAt,
+          textoRelevante: v.textoRelevante,
+          // Desde 6.1 el script marca 'no_verificado' lo que no pasa dominio + DKIM.
+          remitenteVerificado: v.senderTag !== 'no_verificado',
+        },
         contexto,
       );
       porConfirmar.push(v.rowId);

@@ -15,7 +15,7 @@ El script solo lee el Gmail donde se instaló. Para traer los de otra cuenta, en
 1. Abre Gmail en un computador: **⚙ > Ver todos los ajustes > Reenvío y correo POP/IMAP**, y agrega la dirección de destino. Confírmala con el código que llega.
 2. Crea un filtro con el remitente de las alertas de Bancolombia (cópialo de uno de los correos) y marca **Reenviar a** esa dirección.
 
-El script también exige que el remitente contenga "bancolombia". Si reenviar cambia el remitente, los correos se ignorarían: revisa que lleguen a "Por revisar". Si no llegan, dímelo para ajustar `REMITENTE_VALIDO` en `Code.gs`.
+El script también exige que el remitente contenga "bancolombia", y desde 6.1 comprueba que el correo venga de un dominio del banco con firma DKIM válida. El reenvío automático de Gmail conserva el remitente y la firma, así que debería seguir pasando. Si los movimientos empiezan a llegar a "Por revisar" con el aviso **Remitente no verificado**, ejecuta `diagnosticarRemitentes` en el editor del script y ajusta `DOMINIOS_BANCO` en `Code.gs`.
 
 ## 4. Cambiar el token
 1. Entra a [script.google.com](https://script.google.com) y abre *Finanzas Tracker - Ingesta*.

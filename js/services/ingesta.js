@@ -149,7 +149,8 @@ function decidirEstado(mov, parseado, ajustes, regla) {
 /**
  * Procesa un mensaje. Es idempotente por `rowId`: reprocesar no duplica.
  * @param {object} datos estado de la app (se muta)
- * @param {{rowId:string,fuente:string,recibidoEn:string,textoRelevante:string}} entrada
+ * @param {{rowId:string,fuente:string,recibidoEn:string,textoRelevante:string,remitenteVerificado?:boolean}} entrada
+ *   `remitenteVerificado` false = el script no pudo comprobar que el correo sea del banco.
  * @param {{registro:object,diccionario:object,nuevoId:()=>string}} contexto
  * @returns {{resultado:'repetido'|'publicidad'|'no_reconocido'|'duplicado'|'descartado'|'pendiente'|'confirmado', movimientoId?:string}}
  */
@@ -201,6 +202,12 @@ export function procesarMensaje(datos, entrada, contexto) {
   }
 
   mov.estado = decidirEstado(mov, parseado, datos.settings.ingesta, regla);
+  // Correo cuyo remitente el script no pudo comprobar (dominio del banco + firma DKIM): puede
+  // ser falso aunque diga "Bancolombia". Nunca se confirma solo y se marca para revisarlo.
+  if (entrada.remitenteVerificado === false && mov.estado !== 'descartado') {
+    mov.estado = 'pendiente_revision';
+    mov.remitenteNoVerificado = true;
+  }
   const candidato = mov.estado === 'descartado' ? null : buscarCandidatoManual(mov, datos.transactions);
   if (candidato) {
     // Un posible registro manual previo siempre pasa por revisión para no contar doble.
@@ -241,6 +248,7 @@ export function confirmar(datos, id, cambios = {}, contexto = {}) {
   const categoriaPrevia = mov.category;
   Object.assign(mov, cambios, { estado: 'confirmado' });
   delete mov.conciliarCon;
+  delete mov.remitenteNoVerificado; // lo revisaste tú: ya no hace falta el aviso
   if (mov.category !== categoriaPrevia && mov.comercio)
     datos.reglas = aprender(datos.reglas, mov.comercio, mov.category);
   if (mov.type === 'expense' && mov.esCuota && mov.tarjetaId) {

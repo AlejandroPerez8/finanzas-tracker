@@ -5,6 +5,8 @@ import { icono } from './iconos.js';
 import { crearIngestaUI } from './ingesta.js';
 import { crearTarjetasUI } from './tarjetas.js';
 import { crearPanelUI } from './panel.js';
+import { crearCopiasUI } from './copias.js';
+import { crearInstalarUI } from './instalar.js';
 
 const PESTANAS = [
   ['inicio', 'Inicio', 'inicio'],
@@ -148,6 +150,9 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const recursos = await cargarRecursos(ctx);
   const ingesta = crearIngestaUI(ctx, recursos);
   const tarjetas = crearTarjetasUI(ctx);
+  const copias = crearCopiasUI(ctx);
+  const instalar = crearInstalarUI();
+  ctx.estadoAlmacenamiento = copias.estadoAlmacenamiento;
   const panel = crearPanelUI(ctx, ingesta);
   const nav = crearNavegacion();
 
@@ -160,6 +165,8 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ojo.replaceChildren(icono(datos.settings.discreto ? 'ojoCerrado' : 'ojo'));
     ojo.setAttribute('aria-pressed', String(!!datos.settings.discreto));
     ojo.setAttribute('aria-label', datos.settings.discreto ? 'Mostrar cifras' : 'Ocultar cifras');
+    copias.renderRecordatorio();
+    instalar.render();
     panel.renderHoy();
     panel.renderPanel();
     panel.renderOnboarding();
@@ -201,6 +208,8 @@ export async function iniciarInterfaz(interfaz, ctx) {
     document.getElementById('txAmount').focus();
   });
 
+  copias.iniciar();
+  instalar.iniciar();
   await panel.exigirPin();
   registrarServiceWorker();
   ingesta.iniciar();

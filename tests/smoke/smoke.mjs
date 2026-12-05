@@ -538,6 +538,95 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   await contexto.close();
 });
 
+/** Guarda `json` como datos de la app y recarga. */
+async function sembrar(p, json) {
+  await p.evaluate(
+    (valor) =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => {
+          const tx = r.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(valor, 'finance-data');
+          tx.oncomplete = res;
+        };
+      }),
+    json,
+  );
+  await p.reload();
+}
+
+prueba('copia cifrada grande (~700 movimientos): se descarga, se abre y apaga el recordatorio', async () => {
+  const { pagina: p, contexto } = await nuevaPagina({ acceptDownloads: true });
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  await sembrar(p, JSON.stringify(datosReales({ cantidadExtra: 700 })));
+  await p.waitForSelector('#vistaCopia .recordatorio-copia');
+  assert.match(await p.textContent('#vistaCopia'), /Aún no has descargado ninguna copia/);
+  await p.click('#vistaCopia .btn-accent');
+  await p.waitForFunction(() => document.activeElement?.id === 'exportBtn');
+  await p.fill('#exportClave', 'clave-de-prueba-larga');
+  const [descarga] = await Promise.all([p.waitForEvent('download'), p.click('#exportBtn')]);
+  const paquete = JSON.parse(readFileSync(await descarga.path(), 'utf8'));
+  assert.equal(paquete.formato, 'finanzas-cifrado-v1');
+  assert.ok(paquete.datos.length > 200_000, `la copia pesa ${paquete.datos.length} caracteres`);
+  // Se abre con la misma clave, en el navegador (como al restaurar).
+  const movimientos = await p.evaluate(async (pq) => {
+    const { descifrar } = await import('./js/services/backup.js');
+    return (await descifrar(pq, 'clave-de-prueba-larga')).transactions.length;
+  }, paquete);
+  assert.ok(movimientos > 700);
+  await p.waitForFunction(() => !document.querySelector('#vistaCopia .recordatorio-copia'));
+  assert.ok((await datos(p)).settings.ultimaCopia, 'anotó la fecha de la copia');
+  await contexto.close();
+});
+
+prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda el PIN', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  // WebAuthn no acepta una IP como sitio: esta prueba entra por "localhost".
+  const local = BASE.replace('127.0.0.1', 'localhost');
+  const cdp = await contexto.newCDPSession(p);
+  // Chrome solo atiende WebAuthn en la pestaña con el foco; las otras pruebas dejan pestañas abiertas.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await p.goto(local);
+  await tab(p, 'Más');
+  // Sin PIN no se ofrece: Face ID siempre va con el PIN de respaldo.
+  await p.waitForSelector('#vistaAjustes >> text=Activa primero un PIN');
+  await p.fill('#vistaAjustes input[placeholder="4 a 8 dígitos"]', '2468');
+  await p.click('#vistaAjustes button:has-text("Activar PIN")');
+  await p.click('#vistaAjustes button:has-text("Entrar con huella o rostro")');
+  await p.waitForSelector('#vistaAjustes button:has-text("Dejar de usar huella o rostro")');
+  const bio = (await datos(p)).settings.biometria;
+  assert.ok(bio?.id && bio?.clave, 'guardó la llave pública');
+
+  // Al volver a abrir, entra solo con la biometría.
+  await p.reload();
+  await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+
+  // Si el equipo no verifica a la persona, la app sigue cerrada y el PIN la abre.
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await p.reload();
+  await p.waitForSelector('#overlayPin:not([hidden]) #entrarBiometria');
+  await p.waitForTimeout(800);
+  assert.equal(await p.locator('#overlayPin').isHidden(), false, 'sin verificación no abre');
+  await p.fill('#overlayPin input[type=password]', '2468');
+  await p.click('#overlayPin button:has-text("Entrar con PIN")');
+  await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+  await contexto.close();
+});
+
 let fallos = 0;
 for (const [nombre, fn] of pruebas) {
   try {

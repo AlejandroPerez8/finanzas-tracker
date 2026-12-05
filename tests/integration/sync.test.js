@@ -237,9 +237,8 @@ test('urlValida', () => {
 test('mock: contrato de errores', async (t) => {
   const e = await escenario(t);
   const get = async (q) => (await fetch(`${e.url}?${q}`)).json();
-  assert.deepEqual(await get('action=ping&token=x'), { ok: false, error: 'unauthorized' });
-  assert.deepEqual(await get(`action=raro&token=${TOKEN_MOCK}`), { ok: false, error: 'bad_request' });
-  assert.deepEqual(await get(`action=ack&token=${TOKEN_MOCK}`), { ok: false, error: 'bad_request' });
+  // Por GET no se atiende nada, ni con el token correcto.
+  assert.deepEqual(await get(`action=ping&token=${TOKEN_MOCK}`), { ok: false, error: 'use_post' });
   const post = async (body) => (await fetch(e.url, { method: 'POST', body })).json();
   assert.equal((await post('no json')).error, 'bad_request');
   assert.equal((await post(JSON.stringify({ token: 'x', action: 'ping' }))).error, 'unauthorized');
@@ -247,6 +246,8 @@ test('mock: contrato de errores', async (t) => {
     (await post(JSON.stringify({ token: TOKEN_MOCK, source: 'x', text: 'a' }))).error,
     'bad_request',
   );
+  assert.equal((await post(JSON.stringify({ token: TOKEN_MOCK, action: 'raro' }))).error, 'bad_request');
+  assert.equal((await post(JSON.stringify({ token: TOKEN_MOCK, action: 'ack' }))).error, 'bad_request');
 });
 
 test('el token viaja en el cuerpo del POST, nunca en la URL', async (t) => {
@@ -259,18 +260,23 @@ test('el token viaja en el cuerpo del POST, nunca en la URL', async (t) => {
   assert.equal(e.estado.tokensEnUrl, 0);
 });
 
-test('con un script anterior a 5.2 (solo GET) se adapta sola y sigue sincronizando', async (t) => {
-  const e = await escenario(t, { legado: true });
-  e.estado.agregar('gmail', 'g1', FECHA, PAGO);
-  const r = await sincronizar({ ...e, guardar: async () => {} });
-  assert.equal(r.nuevos, 1);
-  assert.equal(e.estado.peticionesAck.length, 1);
-  assert.ok(e.estado.tokensEnUrl > 0, 'usó el modo GET del script viejo');
-});
-
-test('un token incorrecto no provoca el cambio a GET', async (t) => {
+test('aunque el script rechace la petición, el token nunca se reenvía por la URL', async (t) => {
   const e = await escenario(t);
   const malo = crearCliente({ url: e.url, token: 'x'.repeat(40), esperar: async () => {} });
   await assert.rejects(malo.probar(), (err) => err.codigo === 'unauthorized');
+  await assert.rejects(e.cliente.ack([]), (err) => err.codigo === 'bad_request');
   assert.equal(e.estado.tokensEnUrl, 0);
+});
+
+test('un correo con remitente no verificado nunca se confirma solo y queda marcado', async (t) => {
+  const e = await escenario(t);
+  // Mismo texto que se confirmaría solo (cuenta 1234 conocida), pero sin dominio + DKIM del banco.
+  e.estado.agregar('gmail', 'g1', FECHA, PAGO, 'no_verificado');
+  const r = await sincronizar({ ...e, guardar: async () => {} });
+  assert.equal(r.confirmados, 0);
+  assert.equal(r.pendientes, 1);
+  const mov = e.datos.transactions[0];
+  assert.equal(mov.estado, 'pendiente_revision');
+  assert.equal(mov.remitenteNoVerificado, true);
+  assert.equal(saldoCuenta(e.datos.accounts[0], e.datos.transactions), 0, 'no toca el saldo hasta revisarlo');
 });

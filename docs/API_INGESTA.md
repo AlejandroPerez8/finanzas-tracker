@@ -11,10 +11,9 @@ POST <base>   Content-Type: text/plain;charset=utf-8
 { "token": "T", "action": "ping" | "pending" | "ack", ... }
 ```
 
-`text/plain` evita el preflight de CORS, que Apps Script no responde. Las mismas acciones siguen
-aceptándose por `GET ?action=…&token=T` para apps anteriores a 5.2; si la app recibe `bad_request`
-a un POST con acción (script viejo), pasa a GET por el resto de la sesión. Rota el token con
-`rotarToken()` si sospechas que se filtró.
+`text/plain` evita el preflight de CORS, que Apps Script no responde. **Desde 6.1 no hay modo GET:**
+cualquier `GET` responde `use_post` sin mirar el token, y la app ya no intenta pasarse a GET. Rota
+el token con `rotarToken()` si sospechas que se filtró.
 
 ## Probar conexión (extensión de esta implementación)
 `{ "action": "ping" }` → `{ "ok": true, "version": 1, "serverTime": "…", "pendientes": 3 }`
@@ -27,6 +26,11 @@ a un POST con acción (script viejo), pasa a GET por el resto de la sesión. Rot
     "receivedAt": "2026-11-07T07:58:12-05:00", "senderTag": "bancolombia",
     "textoRelevante": "Máximo 600 caracteres, sin enlaces" }] }
 ```
+`senderTag` es `bancolombia` solo si el correo viene de un dominio del banco (`DOMINIOS_BANCO`) **y**
+Gmail verificó su firma DKIM; si no, `no_verificado`. La app nunca confirma sola un `no_verificado`:
+lo deja por revisar con el aviso "Remitente no verificado". Si el banco cambia de dominio, ejecuta
+`diagnosticarRemitentes()` en el editor para ver qué llega.
+
 Solo devuelve filas sin confirmar. El cursor es opaco (en Code.gs, el número del último `rowId` revisado, así que no se corre cuando se archivan filas). Una respuesta sin elementos significa que no hay más.
 
 ## Confirmar importados
@@ -42,6 +46,6 @@ días (30) y **elimina** las filas importadas con más de `DIAS_ARCHIVO` días (
 no crezca sin límite. Los `rowId` salen de la propiedad `ULTIMO_ROW` y nunca se repiten.
 
 ## Errores
-`{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" }`
+`{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" | "use_post" }`
 
 Apps Script responde HTTP 200 también en errores: hay que leer `ok`. Si llega HTML (inicio de sesión de Google o despliegue incorrecto), la app lo trata como error sin reintentos y lo explica.

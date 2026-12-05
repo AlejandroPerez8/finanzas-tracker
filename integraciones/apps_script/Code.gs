@@ -18,8 +18,12 @@ const MAX_TEXTO = 600;
 const MAX_LIMIT = 100;
 const MAX_PETICIONES_POR_MINUTO = 60;
 const ZONA = 'America/Bogota';
-// Solo los correos cuyo remitente contenga esto se aceptan, aunque la búsqueda traiga otros.
+// Filtro grueso: el remitente (nombre o dirección) debe mencionar al banco.
 const REMITENTE_VALIDO = /bancolombia/i;
+// Filtro fino (6.1): el nombre visible se puede falsificar ("Bancolombia" <cualquiera@...>), así
+// que solo cuenta como del banco un correo de estos dominios CON firma DKIM válida verificada por
+// Gmail. Lo demás entra como 'no_verificado': la app nunca lo confirma sola y avisa al revisarlo.
+const DOMINIOS_BANCO = ['bancolombia.com.co', 'bancolombia.com', 'notificacionesbancolombia.com'];
 // Sin "-label:": Gmail agrupa las alertas en un mismo hilo y el mensaje nuevo llegaría
 // a un hilo ya etiquetado. La repetición se evita por messageId, no por etiqueta.
 const DIAS_CAPTURA = 7;
@@ -78,15 +82,17 @@ function generarToken_() {
 
 /* ---------- Endpoints ---------- */
 
-function doGet(e) {
+/**
+ * Desde 6.1 no se atiende nada por GET: el token en la URL queda en registros de servidores y
+ * proxies. Ni siquiera se mira el token, para no dar pistas. La app usa POST desde 5.2.
+ */
+function doGet() {
   return responder_(function () {
-    const p = (e && e.parameter) || {};
-    exigirToken_(p.token);
-    return despachar_(p);
+    throw new ErrorApi_('use_post');
   });
 }
 
-/** ping, pending y ack. Por GET quedan por compatibilidad con apps anteriores a 5.2. */
+/** ping, pending y ack (siempre por POST, con el token en el cuerpo). */
 function despachar_(p) {
   if (p.action === 'ping') return accionPing_();
   if (p.action === 'pending') return accionPending_(p);
@@ -165,7 +171,10 @@ function accionAck_(p) {
 
 /* ---------- Captura de Gmail ---------- */
 
-/** Disparador: copia a la hoja los correos nuevos del banco y los etiqueta. */
+/**
+ * Disparador: copia a la hoja los correos nuevos del banco y los etiqueta. Todos los correos
+ * nuevos se escriben juntos al final (una lectura de la hoja y una escritura), no uno a uno.
+ */
 function capturarGmail() {
   const props = PropertiesService.getScriptProperties();
   const etiqueta = GmailApp.getUserLabelByName(ETIQUETA_GMAIL) || GmailApp.createLabel(ETIQUETA_GMAIL);
@@ -173,14 +182,75 @@ function capturarGmail() {
   const limite = Date.now() - DIAS_CAPTURA * 86400000;
   const conocidos = {};
   leerFilas_().forEach(function (f) { conocidos[f[COL.messageId]] = true; });
+  const nuevos = [];
   GmailApp.search(consulta, 0, 50).forEach(function (hilo) {
     hilo.getMessages().forEach(function (m) {
-      if (conocidos[m.getId()] || m.getDate().getTime() < limite) return;
+      const id = m.getId();
+      if (conocidos[id] || m.getDate().getTime() < limite) return;
       if (!REMITENTE_VALIDO.test(m.getFrom())) return;
       const texto = extraerTexto_(m);
-      if (texto) agregarFila_('gmail', m.getId(), m.getDate(), 'bancolombia', texto);
+      if (!texto) return;
+      conocidos[id] = true;
+      nuevos.push(['gmail', id, m.getDate(), etiquetaRemitente_(m), texto]);
     });
     hilo.addLabel(etiqueta);
+  });
+  if (nuevos.length) agregarFilas_(nuevos);
+}
+
+/** 'bancolombia' si el correo viene de un dominio del banco con DKIM válido; si no, 'no_verificado'. */
+function etiquetaRemitente_(mensaje) {
+  const dominio = (direccionDe_(mensaje.getFrom()).split('@')[1] || '').toLowerCase();
+  if (!dominioDelBanco_(dominio)) return 'no_verificado';
+  return dkimDelBanco_(cabecerasDe_(mensaje)) ? 'bancolombia' : 'no_verificado';
+}
+
+/** "Bancolombia <alertas@x.com>" → "alertas@x.com". */
+function direccionDe_(remitente) {
+  const m = /<([^>]+)>/.exec(String(remitente || ''));
+  return (m ? m[1] : String(remitente || '')).trim();
+}
+
+function dominioDelBanco_(dominio) {
+  dominio = String(dominio || '').toLowerCase();
+  return DOMINIOS_BANCO.some(function (d) {
+    return dominio === d || dominio.slice(-(d.length + 1)) === '.' + d;
+  });
+}
+
+/** Encabezados del correo, con las líneas plegadas unidas. */
+function cabecerasDe_(mensaje) {
+  const crudo = String(mensaje.getRawContent() || '');
+  const fin = crudo.search(/\r?\n\r?\n/);
+  return (fin < 0 ? crudo : crudo.slice(0, fin)).replace(/\r?\n[ \t]+/g, ' ');
+}
+
+/**
+ * ¿Gmail (mx.google.com) verificó una firma DKIM de un dominio del banco? Solo se cree el
+ * encabezado Authentication-Results que agrega Google al recibir: los que traiga el correo
+ * desde afuera los puede escribir cualquiera.
+ */
+function dkimDelBanco_(cabeceras) {
+  const lineas = String(cabeceras || '').split(/\r?\n/);
+  for (let i = 0; i < lineas.length; i++) {
+    if (!/^Authentication-Results:\s*mx\.google\.com;/i.test(lineas[i])) continue;
+    const re = /dkim=pass\b[^;]*?header\.(?:d|i)=@?([a-z0-9.-]+)/gi;
+    let m;
+    while ((m = re.exec(lineas[i]))) if (dominioDelBanco_(m[1])) return true;
+  }
+  return false;
+}
+
+/**
+ * Para revisar desde el editor qué remitentes y firmas traen los últimos correos del banco
+ * (útil si el banco cambia de dominio y los correos empiezan a llegar como 'no_verificado').
+ */
+function diagnosticarRemitentes() {
+  const consulta = PropertiesService.getScriptProperties().getProperty('CONSULTA_GMAIL') || CONSULTA_GMAIL_DEFECTO;
+  GmailApp.search(consulta, 0, 10).forEach(function (hilo) {
+    hilo.getMessages().slice(-1).forEach(function (m) {
+      Logger.log(direccionDe_(m.getFrom()) + ' → ' + etiquetaRemitente_(m));
+    });
   });
 }
 
@@ -271,16 +341,32 @@ function leerFilas_() {
 
 /** Agrega la fila si su messageId no existe; devuelve el rowId (nuevo o existente). */
 function agregarFila_(fuente, messageId, fecha, senderTag, texto) {
+  return agregarFilas_([[fuente, messageId, fecha, senderTag, texto]])[0];
+}
+
+/**
+ * Agrega varias filas [fuente, messageId, fecha, senderTag, texto] con una sola lectura y una
+ * sola escritura de la hoja. Las que ya existen (mismo messageId) no se repiten.
+ * Devuelve el rowId de cada una, en el mismo orden.
+ */
+function agregarFilas_(lista) {
   return conBloqueo_(function () {
     const hoja = hoja_();
     const filas = leerFilas_();
-    for (let i = filas.length - 1; i >= 0; i--) {
-      if (filas[i][COL.messageId] === messageId) return String(filas[i][COL.rowId]);
-    }
-    const rowId = 'r_' + ('000000' + siguienteNumero_(filas)).slice(-6);
-    // El apóstrofo inicial evita que la hoja interprete el texto como fórmula.
-    hoja.appendRow([rowId, fuente, messageId, aIso_(fecha), senderTag, "'" + texto, 'nuevo', '']);
-    return rowId;
+    const existentes = {};
+    filas.forEach(function (f) { existentes[f[COL.messageId]] = String(f[COL.rowId]); });
+    const salida = [];
+    const ids = lista.map(function (x) {
+      const messageId = x[1];
+      if (existentes[messageId]) return existentes[messageId];
+      const rowId = 'r_' + ('000000' + siguienteNumero_(filas)).slice(-6);
+      existentes[messageId] = rowId;
+      // El apóstrofo inicial evita que la hoja interprete el texto como fórmula.
+      salida.push([rowId, x[0], messageId, aIso_(x[2]), x[3], "'" + x[4], 'nuevo', '']);
+      return rowId;
+    });
+    if (salida.length) hoja.getRange(hoja.getLastRow() + 1, 1, salida.length, COLUMNAS.length).setValues(salida);
+    return ids;
   });
 }
 

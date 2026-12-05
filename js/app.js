@@ -11,7 +11,6 @@ import { diaBogota } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
-import { exportable, validarCopia, cifrar, descifrar, estaCifrado } from './services/backup.js';
 import { agregados, promptReporte } from './services/reportes.js';
 import { aprender } from './services/categorizacion.js';
 import { registrarDiferida } from './services/ingesta.js';
@@ -1445,90 +1444,7 @@ import { iconoHtml } from './ui/iconos.js';
     if('Notification' in window){ await Notification.requestPermission(); renderSettings(); }
   });
 
-  document.getElementById('exportBtn').addEventListener('click', async ()=>{
-    try{
-      const clave = document.getElementById('exportClave').value;
-      const contenido = clave ? await cifrar(exportable(data), clave) : exportable(data);
-      descargar(`finanzas-backup-${hoyKey()}${clave ? '.cifrado' : ''}.json`, JSON.stringify(contenido, null, 2), 'application/json');
-      document.getElementById('exportClave').value='';
-      showToast('Copia descargada');
-    }catch(err){ showToast(err.message); }
-  });
-  document.getElementById('importBtn').addEventListener('click', ()=>{ document.getElementById('importFile').click(); });
-  document.getElementById('importFile').addEventListener('change', async (e)=>{
-    const file = e.target.files[0]; if(!file) return;
-    e.target.value = '';
-    try{
-      let parsed = JSON.parse(await file.text());
-      if(estaCifrado(parsed)) parsed = await descifrar(parsed, document.getElementById('exportClave').value);
-      validarCopia(parsed);
-      if(!await askConfirm('Esto reemplazará tus datos actuales en esta app. ¿Continuar?')) return;
-      // Se conserva la conexión local, que nunca viaja en las copias.
-      const conexion = data.settings?.ingesta;
-      const nuevos = migrar(parsed).datos;
-      // El HTML guardado de un archivo externo no es confiable; el análisis se puede regenerar.
-      nuevos.reports.forEach(r=>{ delete r.aiHtml; });
-      if(conexion){ nuevos.settings.ingesta = { ...nuevos.settings.ingesta, url: conexion.url, token: conexion.token }; }
-      data = nuevos;
-      await saveData(); renderAll();
-      showToast('Datos restaurados');
-    }catch(err){ showToast(err.message || 'Archivo inválido'); }
-  });
-
-  // ---- Instalar como app ----
-  let deferredInstallPrompt = null;
-  window.addEventListener('beforeinstallprompt', (e)=>{
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    renderInstallBanner();
-  });
-  function isStandalone(){
-    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  }
-  async function renderInstallBanner(){
-    const banner=document.getElementById('installBanner');
-    if(isStandalone()){ banner.classList.remove('show'); return; }
-    const ua=navigator.userAgent;
-    const isIOS=/iPad|iPhone|iPod/.test(ua)&&!window.MSStream;
-    const isAndroid=/Android/i.test(ua);
-    const textEl=document.getElementById('installBannerText');
-    const btn=document.getElementById('installDismissBtn');
-    let installBtn=document.getElementById('installNowBtn');
-
-    if(!installBtn){
-      installBtn=document.createElement('button');
-      installBtn.id='installNowBtn';
-      installBtn.className='btn-accent boton-pequeno boton-pequeno--separado';
-      btn.parentElement.insertBefore(installBtn,btn);
-    }
-
-    if(deferredInstallPrompt){
-      textEl.innerHTML='La app está lista para instalarse. Pulsa <b>Instalar app</b>.';
-      installBtn.style.display='inline-block';
-      installBtn.textContent='Instalar app';
-      installBtn.onclick=async()=>{
-        deferredInstallPrompt.prompt();
-        try{ await deferredInstallPrompt.userChoice; }catch(e){}
-        deferredInstallPrompt=null;
-        renderInstallBanner();
-      };
-    }else if(isIOS){
-      textEl.innerHTML='En iPhone/iPad: toca <b>Compartir</b> ↑ y luego <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
-    }else if(isAndroid){
-      textEl.innerHTML='En Android: abre el menú ⋮ y busca <b>“Instalar app”</b> o <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
-    }else{
-      // En un computador sin opción de instalar no hay nada útil que decir.
-      banner.classList.remove('show');
-      return;
-    }
-    banner.classList.add('show');
-  }
-
-  document.getElementById('installDismissBtn').addEventListener('click', ()=>{
-    document.getElementById('installBanner').classList.remove('show');
-  });
+  // Copias de seguridad e instalación: js/ui/copias.js y js/ui/instalar.js.
 
   function renderAll(){
     populateCategoryDatalist();
@@ -1542,7 +1458,6 @@ import { iconoHtml } from './ui/iconos.js';
     renderInvestments();
     renderReports();
     renderSettings();
-    renderInstallBanner();
     interfaz.render();
   }
 
@@ -1565,6 +1480,7 @@ import { iconoHtml } from './ui/iconos.js';
     populateCategoryDatalist();
     await iniciarInterfaz(interfaz, {
       datos: ()=>data,
+      reemplazarDatos: (nuevos)=>{ data = nuevos; },
       guardar: saveData,
       renderAll,
       toast: showToast,

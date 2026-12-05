@@ -1,5 +1,33 @@
 # Cambios
 
+## 6.1.0
+### Seguridad
+- **Entrar con Face ID o huella** (Más > Seguridad, con el PIN activo). Usa WebAuthn: la llave
+  privada nunca sale del chip seguro del celular y la app verifica la firma, el desafío, el sitio y
+  que el equipo te haya reconocido. Si falla o lo cancelas, el PIN sigue abriendo la app.
+- **Correos falsos de "Bancolombia"**: el nombre visible del remitente se puede falsificar. El
+  script ahora exige un dominio del banco **con firma DKIM verificada por Gmail**; lo demás llega
+  como "Remitente no verificado", nunca se confirma solo y se marca en rojo al revisarlo.
+- **El token ya no puede viajar en la URL**: el script dejó de atender GET y la app dejó de intentarlo.
+- GitHub Actions al día (Node 24, acciones fijadas por SHA, permisos de solo lectura, Dependabot
+  para acciones y npm). `npm audit` sin vulnerabilidades.
+
+### Copias de seguridad
+- **Arreglo importante**: la copia **cifrada** fallaba ("Maximum call stack size exceeded") con
+  unos 600 movimientos o más. Ahora funciona con copias de varios MB (probado con ~5.000).
+- **Recordatorio en Inicio** si nunca has hecho una copia o la última tiene más de 30 días
+  ("Más tarde" lo pospone 7 días). Diagnóstico muestra la fecha de la última copia.
+- La app pide al navegador **almacenamiento permanente**, para que no borre tus datos por espacio o
+  inactividad (Diagnóstico muestra si lo concedió).
+- Restaurar una copia ya no apaga tu PIN ni Face ID de este dispositivo.
+
+### Interno
+- Copias e instalación salen de `js/app.js` a `js/ui/copias.js` y `js/ui/instalar.js` (sin
+  `innerHTML`).
+- El script escribe los correos nuevos en lote (una lectura y una escritura de la hoja por pasada).
+- Las pruebas de humo (13 flujos en Chrome, ahora con copia cifrada grande y Face ID simulado)
+  corren también en GitHub Actions.
+
 ## 6.0.1
 - **Icono nuevo** en los verdes de la app (el anterior era morado sobre negro). Incluye versión
   adaptable (`maskable`) para que Android lo recorte sin borde blanco. El celular puede tardar en

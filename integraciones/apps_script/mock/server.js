@@ -22,18 +22,13 @@ const TIPOS = {
 export const TOKEN_MOCK = 'token-de-prueba-local-0123456789abcdef';
 
 /** Crea el servidor con estado propio, para que cada prueba quede aislada. */
-export function crearMock({
-  token = TOKEN_MOCK,
-  servirApp = false,
-  limitePorMinuto = Infinity,
-  // `legado`: imita un Code.gs anterior a 5.2, que no atendía acciones por POST.
-  legado = false,
-} = {}) {
+export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinuto = Infinity } = {}) {
   const filas = [];
   let peticiones = 0;
   const estado = { filas, peticionesAck: [], fallarProximas: 0, tokensEnUrl: 0 };
 
-  function agregar(source, messageId, receivedAt, textoRelevante) {
+  /** `senderTag`: 'bancolombia' (dominio + DKIM verificados) o 'no_verificado'. */
+  function agregar(source, messageId, receivedAt, textoRelevante, senderTag = 'bancolombia') {
     const existente = filas.find((f) => f.messageId === messageId);
     if (existente) return existente.rowId;
     const rowId = `r_${String(filas.length + 1).padStart(6, '0')}`;
@@ -42,7 +37,7 @@ export function crearMock({
       source,
       messageId,
       receivedAt,
-      senderTag: 'bancolombia',
+      senderTag,
       textoRelevante: textoRelevante.slice(0, 600),
       estado: 'nuevo',
     });
@@ -50,7 +45,7 @@ export function crearMock({
   }
   estado.agregar = agregar;
 
-  /** ping, pending y ack: mismos parámetros por GET (legado) o en el cuerpo de un POST. */
+  /** ping, pending y ack, con los parámetros en el cuerpo de un POST. */
   function atender(q) {
     const accion = q.action;
     if (accion === 'ping')
@@ -111,13 +106,12 @@ export function crearMock({
           return json({ ok: false, error: 'bad_request' });
         }
         if (p.token !== token) return json({ ok: false, error: 'unauthorized' });
-        if (!p.action || legado) return json({ ok: false, error: 'bad_request' });
+        if (!p.action) return json({ ok: false, error: 'bad_request' });
         return json(atender(p));
       }
-      const q = url.searchParams;
-      if (q.has('token')) estado.tokensEnUrl++;
-      if (q.get('token') !== token) return json({ ok: false, error: 'unauthorized' });
-      return json(atender(Object.fromEntries(q)));
+      // Como Code.gs desde 6.1: por GET no se atiende nada (el token no debe ir en la URL).
+      if (url.searchParams.has('token')) estado.tokensEnUrl++;
+      return json({ ok: false, error: 'use_post' });
     }
     if (!servirApp) return json({ ok: false, error: 'bad_request' }, 404);
     try {

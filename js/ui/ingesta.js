@@ -342,6 +342,13 @@ export function crearIngestaUI(ctx, recursos) {
         { class: 'fp-detalle' },
         `${t.comercio || 'Sin comercio'} · ${t.date}${t.hora ? ` ${t.hora}` : ''}`,
       ),
+      t.remitenteNoVerificado
+        ? h(
+            'div',
+            { class: 'chip chip-urgente' },
+            'Remitente no verificado: este correo dice ser de Bancolombia pero no viene firmado por el banco. Si no reconoces el movimiento, descártalo.',
+          )
+        : null,
       t.conciliarCon
         ? h('div', { class: 'chip chip-aviso' }, 'Puede estar ya registrado a mano: revisa Conciliar.')
         : null,

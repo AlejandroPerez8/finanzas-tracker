@@ -15,19 +15,24 @@ import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js'
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import { tamanoDatos } from '../db.js';
+import { aBase64, deBase64 } from '../services/backup.js';
+import {
+  biometriaDisponible,
+  activarBiometria,
+  desbloquearConBiometria,
+  nombreBiometria,
+} from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
-export const VERSION_APP = '6.0.1';
+export const VERSION_APP = '6.1.0';
 const ITERACIONES_PIN = 200000;
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
 
 async function hashPin(pin, salBase64) {
-  const sal = salBase64
-    ? Uint8Array.from(atob(salBase64), (c) => c.charCodeAt(0))
-    : crypto.getRandomValues(new Uint8Array(16));
+  const sal = salBase64 ? deBase64(salBase64) : crypto.getRandomValues(new Uint8Array(16));
   const clave = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, [
     'deriveBits',
   ]);
@@ -36,8 +41,7 @@ async function hashPin(pin, salBase64) {
     clave,
     256,
   );
-  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
-  return { hash: b64(bits), sal: b64(sal) };
+  return { hash: aBase64(bits), sal: aBase64(sal) };
 }
 
 /** "en 3 días", "mañana", "hoy", "hace 2 días". */
@@ -92,6 +96,12 @@ function chispa(valores) {
 export function crearPanelUI(ctx, ingesta) {
   const accion = (fn) => seguro(fn, ctx.toast);
   const hoy = () => diaBogota();
+  const BIO = nombreBiometria();
+  let hayBiometria = false;
+  biometriaDisponible().then((si) => {
+    hayBiometria = si;
+    if (si) renderAjustes();
+  });
 
   /** Lo que importa hoy: cuánto puedes gastar, avisos y qué pagos vienen. */
   function renderHoy() {
@@ -507,12 +517,45 @@ export function crearPanelUI(ctx, ingesta) {
       ctx.renderAll();
     });
     const quitarPin = accion(async () => {
-      if (!(await ctx.preguntar('¿Quitar el PIN?'))) return;
+      if (
+        !(await ctx.preguntar(
+          datos.settings.biometria ? `¿Quitar el PIN? También se apagará ${BIO}.` : '¿Quitar el PIN?',
+        ))
+      )
+        return;
       delete datos.settings.pinHash;
       delete datos.settings.pinSal;
+      delete datos.settings.biometria;
       await ctx.guardar();
       ctx.renderAll();
     });
+    const activarBio = accion(async () => {
+      try {
+        datos.settings.biometria = await activarBiometria();
+      } catch (err) {
+        if (err?.name === 'NotAllowedError') throw new Error(`Se canceló la activación de ${BIO}`);
+        throw new Error(`No se pudo activar ${BIO}: ${err.message}`);
+      }
+      await ctx.guardar();
+      ctx.toast(`${BIO} activado: la próxima vez entras con ${BIO}`);
+      ctx.renderAll();
+    });
+    const quitarBio = accion(async () => {
+      delete datos.settings.biometria;
+      await ctx.guardar();
+      ctx.toast(`${BIO} desactivado; se sigue pidiendo el PIN`);
+      ctx.renderAll();
+    });
+    // Face ID va sobre el PIN: si falla o cambias de celular, el PIN sigue abriendo la app.
+    const filaBiometria = !datos.settings.pinHash
+      ? hayBiometria
+        ? h('p', { class: 'nota' }, `Activa primero un PIN para poder entrar con ${BIO}.`)
+        : null
+      : datos.settings.biometria
+        ? h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`)
+        : hayBiometria
+          ? h('button', { class: 'btn-accent', onclick: activarBio }, `Entrar con ${BIO}`)
+          : null;
     const exportarCsv = accion(async () => {
       const archivos = archivosCsv(tablasPowerBi(datos, hoy()));
       for (const [nombre, contenido] of Object.entries(archivos))
@@ -606,10 +649,13 @@ export function crearPanelUI(ctx, ingesta) {
               campo('PIN de bloqueo', pin),
               h('button', { class: 'btn-ghost', onclick: guardarPin }, 'Activar PIN'),
             ),
+        filaBiometria,
         h(
           'p',
           { class: 'nota' },
-          'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
+          datos.settings.biometria
+            ? `El PIN y ${BIO} evitan miradas casuales; no cifran los datos. Para protegerlos, usa también el bloqueo del celular.`
+            : 'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
         ),
         campo('Guía inicial', uso),
       ),
@@ -633,6 +679,10 @@ export function crearPanelUI(ctx, ingesta) {
           h('dd', {}, String(datos.schemaVersion ?? VERSION_ACTUAL)),
           h('dt', {}, 'Última sincronización'),
           h('dd', {}, datos.settings.sync?.ultima ?? 'nunca'),
+          h('dt', {}, 'Almacenamiento'),
+          h('dd', {}, ctx.estadoAlmacenamiento?.() ?? 'desconocido'),
+          h('dt', {}, 'Última copia'),
+          h('dd', {}, datos.settings.ultimaCopia ? datos.settings.ultimaCopia.slice(0, 10) : 'nunca'),
           h('dt', {}, 'Tamaño de la base'),
           h('dd', {}, `${Math.ceil(tamanoDatos(datos) / 1024)} KB`),
           h('dt', {}, 'Movimientos'),
@@ -696,9 +746,9 @@ export function crearPanelUI(ctx, ingesta) {
     );
   }
 
-  /** Pide el PIN antes de mostrar la app, si está activo. */
+  /** Pide Face ID / huella (si está activo) o el PIN antes de mostrar la app. */
   function exigirPin() {
-    const { pinHash, pinSal } = ctx.datos().settings;
+    const { pinHash, pinSal, biometria } = ctx.datos().settings;
     if (!pinHash) return Promise.resolve();
     return new Promise((resolve) => {
       const caja = document.getElementById('overlayPin');
@@ -710,29 +760,66 @@ export function crearPanelUI(ctx, ingesta) {
         autocomplete: 'off',
       });
       const mensaje = h('p', { role: 'alert', class: 'nota' });
+      const abrir = () => {
+        caja.hidden = true;
+        resolve();
+      };
       const validar = async () => {
         const { hash } = await hashPin(entrada.value, pinSal);
-        if (hash === pinHash) {
-          caja.hidden = true;
-          resolve();
-        } else {
+        if (hash === pinHash) abrir();
+        else {
           mensaje.textContent = 'PIN incorrecto';
           entrada.value = '';
         }
       };
+      let intentando = false;
+      const conBiometria = async (automatico = false) => {
+        if (intentando) return;
+        intentando = true;
+        try {
+          await desbloquearConBiometria(biometria);
+          abrir();
+        } catch (err) {
+          // El intento automático al abrir puede fallar solo porque el navegador pide un toque.
+          if (automatico && err?.name === 'NotAllowedError') return;
+          mensaje.textContent =
+            err?.name === 'NotAllowedError'
+              ? `${BIO} cancelado. Inténtalo de nuevo o escribe tu PIN.`
+              : `${BIO} no funcionó (${err.message}). Escribe tu PIN.`;
+        } finally {
+          intentando = false;
+        }
+      };
+      entrada.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') validar();
+      });
       montar(
         caja,
         h(
           'div',
           { class: 'pin-caja' },
           h('h2', {}, 'Finanzas'),
+          biometria
+            ? h(
+                'button',
+                { class: 'btn-accent', id: 'entrarBiometria', onclick: () => conBiometria() },
+                `Entrar con ${BIO}`,
+              )
+            : null,
           entrada,
           mensaje,
-          h('button', { class: 'btn-accent', onclick: validar }, 'Entrar'),
+          h(
+            'button',
+            { class: biometria ? 'btn-ghost' : 'btn-accent', onclick: validar },
+            biometria ? 'Entrar con PIN' : 'Entrar',
+          ),
         ),
       );
       caja.hidden = false;
-      entrada.focus();
+      if (biometria) {
+        // Se intenta solo al abrir; si el navegador exige un toque primero, queda el botón.
+        conBiometria(true);
+      } else entrada.focus();
     });
   }
 
