@@ -116,3 +116,14 @@ export function efectivoDelMes(datos, mes) {
   }
   return { retirado, gastado, sinRastrear: Math.max(0, retirado - gastado) };
 }
+
+/** Gasto del mes por comercio normalizado (para saber qué cobros fijos ya llegaron). */
+export function comerciosDelMes(transacciones, mes) {
+  const vistos = new Map();
+  for (const t of transacciones) {
+    if (!cuenta(t) || !TIPOS_GASTO.has(t.type) || String(t.date).slice(0, 7) !== mes) continue;
+    const clave = normalizarComercio(t.comercio || t.note);
+    if (clave) vistos.set(clave, (vistos.get(clave) || 0) + aEntero(t.amount));
+  }
+  return vistos;
+}

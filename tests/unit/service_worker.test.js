@@ -19,6 +19,8 @@ test('service worker: todo módulo y recurso de la app está en la caché offlin
     'data/comercios.json',
     'index.html',
     'manifest.json',
+    // Íconos del manifiesto: si cambian de nombre sin entrar en la caché, la app instalada no los ve.
+    ...[...readFileSync(join(raiz, 'manifest.json'), 'utf8').matchAll(/"src": "\.\/([^"]+)"/g)].map((m) => m[1]),
   ];
   const faltan = necesarios.filter((f) => !enCache.has(f));
   assert.deepEqual(faltan, [], 'sin estos, la app falla sin conexión');

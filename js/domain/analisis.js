@@ -5,23 +5,20 @@
 
 import { aEntero, sumar } from './money.js';
 import { sumarMeses, ultimoDiaMes, diaDelMes, diasEntre } from './fechas.js';
-import { cuenta, estadisticasMes, saldoDeuda, TIPOS_GASTO } from './movimientos.js';
-import { detectarRecurrentes, patrimonio } from './presupuesto.js';
+import { cuenta, estadisticasMes, saldoDeuda } from './movimientos.js';
+import { detectarRecurrentes, patrimonio, comerciosDelMes } from './presupuesto.js';
+import {
+  fijosPorVenir,
+  programadosActivos,
+  proximoProgramado,
+  programadoRegistradoDelMes,
+} from './programados.js';
 import { normalizarComercio } from './categorias.js';
 import { promediosMensuales } from './salud.js';
 import { saldoTarjeta, proximasFechas, pagoMinimoEstimado, cicloVigente } from './tarjetas.js';
 import { proyeccionCdt } from './deudas.js';
 
 /** Comercios (normalizados) con algún gasto en el mes. */
-function comerciosDelMes(transacciones, mes) {
-  const vistos = new Map();
-  for (const t of transacciones) {
-    if (!cuenta(t) || !TIPOS_GASTO.has(t.type) || String(t.date).slice(0, 7) !== mes) continue;
-    const clave = normalizarComercio(t.comercio || t.note);
-    if (clave) vistos.set(clave, (vistos.get(clave) || 0) + aEntero(t.amount));
-  }
-  return vistos;
-}
 
 /**
  * Proyección del gasto al cierre del mes.
@@ -40,12 +37,16 @@ export function proyeccionCierre(datos, hoy) {
   const tx = datos.transactions;
   const s = estadisticasMes(tx, mes);
   const prom = promediosMensuales(tx, mes);
-  const recurrentes = detectarRecurrentes(tx, mes);
+  const programados = programadosActivos(datos, 'expense');
+  const nombresProgramados = new Set(programados.map((p) => normalizarComercio(p.nombre)));
+  // Un recurrente que también está programado se cuenta una vez, como programado.
+  const recurrentes = detectarRecurrentes(tx, mes).filter((r) => !nombresProgramados.has(r.comercio));
   const cobrados = comerciosDelMes(tx, mes);
 
-  const fijosPendientes = sumar(recurrentes.filter((r) => !cobrados.has(r.comercio)).map((r) => r.monto));
-  const fijosCobrados = sumar(recurrentes.map((r) => cobrados.get(r.comercio) || 0));
-  const totalFijos = sumar(recurrentes.map((r) => r.monto));
+  const fijosPendientes = sumar(fijosPorVenir(datos, hoy).map((f) => f.monto));
+  const fijosCobrados =
+    sumar(recurrentes.map((r) => cobrados.get(r.comercio) || 0)) + programadoRegistradoDelMes(datos, mes);
+  const totalFijos = sumar(recurrentes.map((r) => r.monto)) + sumar(programados.map((p) => p.monto));
 
   const variableHastaHoy = Math.max(0, s.expense - fijosCobrados);
   const ritmoActual = variableHastaHoy / dia;
@@ -111,7 +112,7 @@ export function vencimientoCdt(inv) {
  * Pagos y vencimientos de los próximos días, en orden: tarjetas (pago mínimo), cobros recurrentes
  * que aún no llegan, cuotas de otras deudas y CDT que vencen (esos son dinero que entra).
  * @param {string} hoy `AAAA-MM-DD`
- * @returns {Array<{tipo:'tarjeta'|'recurrente'|'deuda'|'cdt', fecha:string|null, dias:number|null,
+ * @returns {Array<{tipo:'tarjeta'|'programado'|'recurrente'|'deuda'|'cdt', fecha:string|null, dias:number|null,
  *   titulo:string, monto:number, detalle:string, entra:boolean}>}
  */
 export function proximosCompromisos(datos, hoy, horizonte = 30) {
@@ -141,8 +142,22 @@ export function proximosCompromisos(datos, hoy, horizonte = 30) {
     });
   }
 
+  const nombresProgramados = new Set((datos.programados ?? []).map((p) => normalizarComercio(p.nombre)));
+  for (const p of programadosActivos(datos)) {
+    const fecha = proximoProgramado(p, hoy);
+    agregar({
+      tipo: 'programado',
+      fecha,
+      titulo: p.nombre,
+      monto: p.monto,
+      detalle: p.tipo === 'income' ? 'ingreso programado' : 'cobro programado',
+      entra: p.tipo === 'income',
+    });
+  }
+
   const cobrados = comerciosDelMes(tx, mes);
   for (const r of detectarRecurrentes(tx, mes)) {
+    if (nombresProgramados.has(r.comercio)) continue;
     // Si ya llegó este mes, el siguiente cobro es el del mes entrante.
     const mesCobro = cobrados.has(r.comercio) ? sumarMeses(mes, 1) : mes;
     agregar({

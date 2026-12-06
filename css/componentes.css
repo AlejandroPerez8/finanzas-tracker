@@ -1745,3 +1745,52 @@ body.discreto
 .programado .fila-acciones {
   margin-top: 6px;
 }
+
+/* Índice de Más: accesos horizontales a cada sección (se desliza si no caben). */
+.indice-mas {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 4px 0 8px;
+  padding: 4px 0 8px;
+  scrollbar-width: none;
+}
+.indice-mas::-webkit-scrollbar {
+  display: none;
+}
+.chip-indice {
+  flex: none;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.section-head {
+  scroll-margin-top: 12px;
+}
+/* Filas desplegables: respuesta inmediata al toque en Android. */
+summary:active {
+  background: var(--surface-2);
+}
+
+/* Registro rápido: la vista previa dice qué se va a guardar; en rojo, qué falta. */
+.previa-rapida {
+  min-height: 3em;
+}
+.previa-rapida.error {
+  color: var(--warn);
+}
+#seccionRapido .card .btn-accent {
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* Confirmar en lote, arriba de la lista de pendientes. */
+.barra-lote {
+  margin-bottom: 12px;
+}

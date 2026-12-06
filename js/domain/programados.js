@@ -8,7 +8,9 @@
 
 import { aEntero } from './money.js';
 import { diaDelMes, sumarMeses } from './fechas.js';
-import { saldoCuenta } from './movimientos.js';
+import { saldoCuenta, cuenta } from './movimientos.js';
+import { detectarRecurrentes, comerciosDelMes } from './presupuesto.js';
+import { normalizarComercio } from './categorias.js';
 
 /** Máximo de meses atrasados que se registran de una vez (p. ej. tras meses sin abrir la app). */
 const MAX_ATRASO_MESES = 12;
@@ -135,4 +137,40 @@ export function ajusteDeSaldo({ cuenta, saldoReal, transacciones, fecha, id, cat
     estado: 'confirmado',
     fuentes: [],
   };
+}
+
+/** Programados activos de gasto o de ingreso. */
+export function programadosActivos(datos, tipo) {
+  return (datos.programados ?? []).filter((p) => p.activo && (!tipo || p.tipo === tipo));
+}
+
+/**
+ * Cobros fijos que faltan este mes, después de hoy: los programados de gasto aún no registrados y
+ * los recurrentes detectados que no han llegado. Un recurrente con el mismo nombre que un
+ * programado es el mismo cobro y se cuenta una sola vez (como programado).
+ * @returns {Array<{titulo:string, monto:number, fecha:string, origen:'programado'|'recurrente'}>}
+ */
+export function fijosPorVenir(datos, hoy) {
+  const mes = hoy.slice(0, 7);
+  const programados = programadosActivos(datos, 'expense');
+  const nombres = new Set(programados.map((p) => normalizarComercio(p.nombre)));
+  const salida = [];
+  for (const p of programados) {
+    const fecha = proximoProgramado(p, hoy);
+    if (fecha && fecha.slice(0, 7) === mes && fecha > hoy)
+      salida.push({ titulo: p.nombre, monto: p.monto, fecha, origen: 'programado' });
+  }
+  const cobrados = comerciosDelMes(datos.transactions, mes);
+  for (const r of detectarRecurrentes(datos.transactions, mes)) {
+    if (nombres.has(r.comercio) || cobrados.has(r.comercio)) continue;
+    salida.push({ titulo: r.comercio, monto: r.monto, fecha: diaDelMes(mes, r.dia), origen: 'recurrente' });
+  }
+  return salida;
+}
+
+/** Gasto programado ya registrado en el mes (cuenta como fijo, no como variable). */
+export function programadoRegistradoDelMes(datos, mes) {
+  return datos.transactions
+    .filter((t) => t.programadoId && t.type === 'expense' && cuenta(t) && String(t.date).slice(0, 7) === mes)
+    .reduce((s, t) => s + aEntero(t.amount), 0);
 }

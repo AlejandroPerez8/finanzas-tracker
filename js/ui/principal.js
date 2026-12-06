@@ -10,6 +10,7 @@ import { crearTarjetasUI } from './tarjetas.js';
 import { crearPanelUI } from './panel.js';
 import { crearCopiasUI } from './copias.js';
 import { crearInstalarUI } from './instalar.js';
+import { crearRapidoUI } from './rapido.js';
 
 const PESTANAS = [
   ['inicio', 'Inicio', 'inicio'],
@@ -87,13 +88,15 @@ function crearNavegacion(alCambiar) {
       else boton.removeAttribute('aria-current');
     }
   }
-  function ir(id) {
+  function ir(id, { desdeHistorial = false } = {}) {
+    if (!desdeHistorial && id !== actual) window.history.pushState({ ft: 'tab', tab: id }, '');
     actual = id;
     aplicar();
     window.scrollTo(0, 0);
     alCambiar?.(id);
   }
   aplicar();
+  atrasDeAndroid(() => actual, ir);
   return {
     ir,
     nav,
@@ -155,6 +158,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const tarjetas = crearTarjetasUI(ctx);
   const copias = crearCopiasUI(ctx);
   const instalar = crearInstalarUI();
+  const rapido = crearRapidoUI(ctx, recursos);
   ctx.estadoAlmacenamiento = copias.estadoAlmacenamiento;
   const panel = crearPanelUI(ctx, ingesta);
   const nav = crearNavegacion();
@@ -174,10 +178,12 @@ export async function iniciarInterfaz(interfaz, ctx) {
     panel.renderPanel();
     panel.renderOnboarding();
     ingesta.render();
+    rapido.render();
     tarjetas.render();
     panel.renderPresupuesto();
     panel.renderAjustes();
     nav.marcarInsignia('movimientos', ingesta.contarPendientes());
+    indiceMas();
     const comercios = [
       ...new Set(
         datos.transactions
@@ -207,8 +213,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   });
   document.getElementById('fabRegistrar').addEventListener('click', () => {
     nav.ir('movimientos');
-    document.getElementById('seccionRegistrar').scrollIntoView();
-    document.getElementById('txAmount').focus();
+    rapido.abrir();
   });
 
   copias.iniciar();
@@ -217,6 +222,12 @@ export async function iniciarInterfaz(interfaz, ctx) {
   bloquearAlVolver(panel, () => registrarProgramados(ctx));
   // Después del PIN: el aviso nombra el cobro y no debe verse con la app bloqueada.
   await registrarProgramados(ctx);
+  // Atajo del ícono en Android (mantener presionado → "Registrar rápido").
+  if (new URLSearchParams(location.search).has('rapido')) {
+    window.history.replaceState(window.history.state, '', location.pathname);
+    nav.ir('movimientos');
+    rapido.abrir();
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') registrarProgramados(ctx);
   });
@@ -259,4 +270,57 @@ async function registrarProgramados(ctx) {
       : `Se registraron ${creados.length} movimientos programados`,
   );
   ctx.renderAll();
+}
+
+/*
+ * Botón / gesto "atrás" de Android: primero cierra la ventana abierta, luego vuelve a la pestaña
+ * anterior y, desde Inicio, sale de la app como cualquier app nativa. Sin esto, "atrás" cerraba la
+ * app desde cualquier pantalla. Una entrada base en el historial deja atrapar el primer "atrás".
+ */
+function atrasDeAndroid(pestanaActual, ir) {
+  if (window.history.state?.ft !== 'tab') {
+    window.history.replaceState({ ft: 'base' }, '');
+    window.history.pushState({ ft: 'tab', tab: pestanaActual() }, '');
+  }
+  const quedarse = () => window.history.pushState({ ft: 'tab', tab: pestanaActual() }, '');
+  window.addEventListener('popstate', (e) => {
+    // Con el bloqueo puesto, "atrás" no hace nada: ni sale ni muestra nada detrás.
+    if (!document.getElementById('overlayPin').hidden) return quedarse();
+    const ventana = document.querySelector('.modal-overlay.show');
+    if (ventana) {
+      ventana.querySelector('#confirmCancelBtn, #editModalCancelBtn, .modal-close')?.click();
+      return quedarse();
+    }
+    if (e.state?.ft === 'tab') return ir(e.state.tab, { desdeHistorial: true });
+    if (pestanaActual() !== 'inicio') {
+      ir('inicio', { desdeHistorial: true });
+      return quedarse();
+    }
+    window.history.back();
+  });
+}
+
+/** Índice de Más: una fila de accesos a cada sección, para no recorrer 4.000 px de ajustes. */
+function indiceMas() {
+  const titulos = [...document.querySelectorAll('section[data-tab="mas"] .section-head h2')];
+  montar(
+    'indiceMas',
+    titulos.map((t) => {
+      const ancla = t.closest('.section-head');
+      ancla.id ||= `mas-${t.textContent
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}`;
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip-indice',
+          onclick: () => ancla.scrollIntoView({ block: 'start' }),
+        },
+        t.textContent,
+      );
+    }),
+  );
 }
