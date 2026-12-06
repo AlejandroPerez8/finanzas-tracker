@@ -145,7 +145,7 @@ export function alertasTarjeta(tarjeta, saldo, opciones = {}) {
       mensaje:
         diasPago === 0
           ? `${nombre}: hoy es el límite de pago.`
-          : `${nombre}: límite de pago en ${diasPago} día(s).`,
+          : `${nombre}: límite de pago ${textoDias(diasPago)}.`,
     });
   }
   if (cicloActual && !cicloActual.pagado && cicloActual.fechaLimitePago < hoy) {

@@ -102,3 +102,8 @@ export function textoDias(dias) {
   if (dias === -1) return 'ayer';
   return dias > 0 ? `en ${dias} días` : `hace ${-dias} días`;
 }
+
+/** "1 mensaje", "3 mensajes"; el plural por defecto agrega "s". */
+export function contar(n, singular, plural = `${singular}s`) {
+  return `${n} ${n === 1 ? singular : plural}`;
+}

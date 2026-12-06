@@ -14,6 +14,8 @@ import {
   diaDelMes,
   interpretarFecha,
   interpretarHora,
+  textoDias,
+  contar,
 } from '../../js/domain/fechas.js';
 import { normalizarComercio } from '../../js/domain/categorias.js';
 import {
@@ -110,6 +112,18 @@ test('fechas: zona Bogotá', () => {
   assert.equal(isoBogota(i), '2026-11-06T22:30:00-05:00');
   assert.equal(instanteBogota('2026-11-06', '22:30'), Date.parse(i));
   assert.equal(instanteBogota('2026-11-06'), Date.parse('2026-11-06T12:00:00-05:00'));
+});
+
+test('fechas: textos de días y plurales sin "(s)"', () => {
+  assert.equal(textoDias(0), 'hoy');
+  assert.equal(textoDias(1), 'mañana');
+  assert.equal(textoDias(-1), 'ayer');
+  assert.equal(textoDias(5), 'en 5 días');
+  assert.equal(textoDias(-3), 'hace 3 días');
+  assert.equal(textoDias(null), 'este mes');
+  assert.equal(contar(1, 'día'), '1 día');
+  assert.equal(contar(0, 'mensaje'), '0 mensajes');
+  assert.equal(contar(2, 'mensaje inválido', 'mensajes inválidos'), '2 mensajes inválidos');
 });
 
 test('fechas: aritmética de calendario', () => {

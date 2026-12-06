@@ -134,10 +134,40 @@ export function crearCliente({
       const json = await llamar({ action: 'pending', cursor: cursor ?? '', limit: String(limit) });
       if (!Array.isArray(json.items))
         throw new ErrorSync('respuesta_invalida', false, 'La lista de mensajes no es válida');
-      return { cursor: typeof json.cursor === 'string' ? json.cursor : cursor, items: json.items };
+      return {
+        cursor: typeof json.cursor === 'string' ? json.cursor : cursor,
+        items: json.items,
+        atrasoCapturaMin: atrasoCaptura(json),
+      };
     },
     ack: (ids) => llamar({ action: 'ack', ids: ids.join(',') }),
   };
+}
+
+/**
+ * Minutos desde la última pasada del disparador de Gmail, medidos con el reloj del script (sin
+ * depender de la hora del celular). null si el script es anterior a 6.1 o nunca ha corrido.
+ */
+export function atrasoCaptura({ serverTime, ultimaCaptura } = {}) {
+  const ahora = Date.parse(serverTime);
+  const ultima = Date.parse(ultimaCaptura);
+  if (!Number.isFinite(ahora) || !Number.isFinite(ultima)) return null;
+  return Math.max(0, Math.round((ahora - ultima) / 60000));
+}
+
+/** El disparador corre cada 10 minutos: una hora sin latido ya es una falla, no un retraso. */
+export const ATRASO_CAPTURA_ALERTA_MIN = 60;
+
+/** Aviso para mostrar, o null si la ingesta está apagada o el script va al día. */
+export function avisoCaptura(settings) {
+  const min = settings?.sync?.atrasoCapturaMin;
+  if (!settings?.ingesta?.activa || min == null || min < ATRASO_CAPTURA_ALERTA_MIN) return null;
+  const hace =
+    min < 120 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} días`;
+  return (
+    `El script de Gmail no revisa tu correo desde hace ${hace}: los movimientos del banco no están llegando. ` +
+    'En Apps Script, abre Activadores y revisa "capturarGmail" (si no está o falla, ejecuta "instalar").'
+  );
 }
 
 function mensajeError(codigo) {
@@ -184,7 +214,8 @@ export async function sincronizar({
   await vaciarAcks(cliente, estado, guardar);
 
   for (let lote = 0; lote < maxLotes; lote++) {
-    const { items, cursor } = await cliente.pendientes(estado.cursor, limite);
+    const { items, cursor, atrasoCapturaMin } = await cliente.pendientes(estado.cursor, limite);
+    if (lote === 0) estado.atrasoCapturaMin = atrasoCapturaMin ?? null;
     if (!items.length) {
       estado.cursor = cursor ?? estado.cursor;
       break;

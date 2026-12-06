@@ -25,7 +25,14 @@ export const TOKEN_MOCK = 'token-de-prueba-local-0123456789abcdef';
 export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinuto = Infinity } = {}) {
   const filas = [];
   let peticiones = 0;
-  const estado = { filas, peticionesAck: [], fallarProximas: 0, tokensEnUrl: 0 };
+  const estado = {
+    filas,
+    peticionesAck: [],
+    fallarProximas: 0,
+    tokensEnUrl: 0,
+    // Latido del disparador de Gmail; una prueba puede atrasarlo para simular un script caído.
+    ultimaCaptura: new Date().toISOString(),
+  };
 
   /** `senderTag`: 'bancolombia' (dominio + DKIM verificados) o 'no_verificado'. */
   function agregar(source, messageId, receivedAt, textoRelevante, senderTag = 'bancolombia') {
@@ -53,6 +60,7 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
         ok: true,
         version: 1,
         serverTime: new Date().toISOString(),
+        ultimaCaptura: estado.ultimaCaptura,
         pendientes: filas.filter((f) => f.estado === 'nuevo').length,
       };
     if (accion === 'pending') {
@@ -65,7 +73,14 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
         delete item.estado;
         items.push(item);
       }
-      return { ok: true, version: 1, serverTime: new Date().toISOString(), cursor: String(i), items };
+      return {
+        ok: true,
+        version: 1,
+        serverTime: new Date().toISOString(),
+        ultimaCaptura: estado.ultimaCaptura,
+        cursor: String(i),
+        items,
+      };
     }
     if (accion === 'ack') {
       const ids = (Array.isArray(q.ids) ? q.ids : String(q.ids ?? '').split(',')).filter(Boolean);

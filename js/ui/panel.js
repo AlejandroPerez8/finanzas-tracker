@@ -2,7 +2,7 @@
 
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes, textoDias } from '../domain/fechas.js';
+import { diaBogota, ultimoDiaMes, textoDias, contar } from '../domain/fechas.js';
 import {
   patrimonio,
   avancePresupuestos,
@@ -23,6 +23,7 @@ import {
   nombreBiometria,
 } from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
+import { avisoCaptura } from '../services/sync.js';
 import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
 export const VERSION_APP = '6.1.0';
@@ -139,11 +140,12 @@ export function crearPanelUI(ctx, ingesta) {
       )
       .filter((a) => a.nivel !== 'info');
     const porRevisar = ingesta.contarPendientes();
+    const scriptCaido = avisoCaptura(datos.settings);
     const compromisos = proximosCompromisos(datos, dia, 30).slice(0, 6);
     const avanceMes = Math.round((Number(dia.slice(8, 10)) / ultimoDiaMes(mes)) * 100);
 
     const tarjetaHoy =
-      ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar
+      ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar || scriptCaido
         ? h(
             'div',
             { class: 'card' },
@@ -157,7 +159,7 @@ export function crearPanelUI(ctx, ingesta) {
                     'p',
                     { class: 'nota' },
                     ritmo.disponible > 0
-                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${ritmo.dias} día(s).`
+                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${contar(ritmo.dias, 'día')}.`
                       : ritmo.base === 'presupuesto'
                         ? `Ya usaste todos tus presupuestos (${formatear(-ritmo.disponible)} de más). Lo que gastes ahora sale del ahorro.`
                         : `Ya gastaste ${formatear(-ritmo.disponible)} más de lo que permite ahorrar el ${meta} % este mes.`,
@@ -184,6 +186,9 @@ export function crearPanelUI(ctx, ingesta) {
                     `${formatear(efectivo.sinRastrear)} sin rastrear: mientras no los anotes, tu tasa de ahorro se ve mejor de lo que es.`,
                 )
               : null,
+            scriptCaido
+              ? h('div', { class: 'chip chip-urgente', id: 'avisoScriptCaido' }, scriptCaido)
+              : null,
             urgentes.map((a) =>
               h('div', { class: `chip ${a.nivel === 'urgente' ? 'chip-urgente' : 'chip-aviso'}` }, a.mensaje),
             ),
@@ -194,7 +199,7 @@ export function crearPanelUI(ctx, ingesta) {
                     class: 'btn-ghost boton-ancho margen-arriba-chico',
                     onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'movimientos' })),
                   },
-                  `${porRevisar} movimiento(s) por revisar`,
+                  `${contar(porRevisar, 'movimiento')} por revisar`,
                 )
               : null,
           )

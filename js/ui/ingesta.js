@@ -2,7 +2,7 @@
 
 import { h, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero } from '../domain/money.js';
-import { isoBogota } from '../domain/fechas.js';
+import { isoBogota, contar } from '../domain/fechas.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from '../domain/categorias.js';
 import {
   procesarMensaje,
@@ -14,7 +14,7 @@ import {
   hashTexto,
 } from '../services/ingesta.js';
 import { paresPorConciliar, vincular, mantenerSeparados } from '../services/conciliacion.js';
-import { crearCliente, sincronizar, urlValida } from '../services/sync.js';
+import { crearCliente, sincronizar, urlValida, avisoCaptura } from '../services/sync.js';
 import { registrar } from '../services/registro.js';
 import { crearRegistro } from '../parsers/registry.js';
 
@@ -104,9 +104,14 @@ export function crearIngestaUI(ctx, recursos) {
       const dias = c.diasTexto ?? 30;
       purgarTextos(datos, dias);
       ultimoResultado = r.nuevos
-        ? `${r.nuevos} nuevo(s): ${r.confirmados} confirmados, ${r.pendientes} por revisar, ${r.noReconocidos} sin reconocer.`
+        ? `${contar(r.nuevos, 'nuevo')}: ${r.confirmados} confirmados, ${r.pendientes} por revisar, ${r.noReconocidos} sin reconocer.`
         : 'Sin mensajes nuevos.';
-      if (r.invalidos) registrar(datos.log, 'error', `${r.invalidos} mensaje(s) inválidos rechazados`);
+      if (r.invalidos)
+        registrar(
+          datos.log,
+          'error',
+          `${contar(r.invalidos, 'mensaje inválido', 'mensajes inválidos')} rechazados`,
+        );
       registrar(datos.log, 'info', `Sincronización: ${ultimoResultado}`);
       if (r.nuevos || manual) avisar(ultimoResultado);
       await ctx.guardar();
@@ -521,7 +526,7 @@ export function crearIngestaUI(ctx, recursos) {
       await ctx.guardar();
       caja.value = '';
       avisar(
-        `${mensajes.length} mensaje(s): ${conteo.confirmado} confirmados, ${conteo.pendiente} por revisar, ${conteo.no_reconocido} sin reconocer, ${conteo.repetido + conteo.duplicado} ya existían.`,
+        `${contar(mensajes.length, 'mensaje')}: ${conteo.confirmado} confirmados, ${conteo.pendiente} por revisar, ${conteo.no_reconocido} sin reconocer, ${conteo.repetido + conteo.duplicado} ya existían.`,
       );
       ctx.renderAll();
     });
@@ -608,7 +613,7 @@ export function crearIngestaUI(ctx, recursos) {
       Object.assign(c, nueva, { activa: true });
       await ctx.guardar();
       programar();
-      avisar(`Conectado. ${r.pendientes ?? 0} mensaje(s) en espera.`);
+      avisar(`Conectado. ${contar(r.pendientes ?? 0, 'mensaje')} en espera.`);
       await sincronizarAhora();
       ctx.renderAll();
     });
@@ -658,7 +663,8 @@ export function crearIngestaUI(ctx, recursos) {
     const s = ctx.datos().settings.sync;
     if (!c.activa) return 'Apagada. Tus datos no salen ni entran del dispositivo.';
     const ultima = s?.ultima ? `${s.ultima.slice(0, 10)} ${s.ultima.slice(11, 16)}` : 'nunca';
-    return `Activa. Última sincronización: ${ultima}. Por revisar: ${contarPendientes()}. ${ultimoResultado}`;
+    const caido = avisoCaptura(ctx.datos().settings);
+    return `Activa. Última sincronización: ${ultima}. Por revisar: ${contarPendientes()}. ${ultimoResultado}${caido ? ` ${caido}` : ''}`;
   }
 
   /* ---------- Arranque ---------- */

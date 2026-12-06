@@ -152,6 +152,16 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   await p.locator('.subtab', { hasText: 'No reconocidos' }).click();
   assert.ok((await p.textContent('#vistaIngesta')).includes('<b>desconocido</b>'), 'se ve como texto');
   await p.getByRole('button', { name: 'Ignorar' }).click();
+
+  // Latido: si el disparador de Gmail lleva horas sin correr, Inicio lo dice; al volver, se va.
+  const sincronizar = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  estado.ultimaCaptura = new Date(Date.now() - 5 * 3600_000).toISOString();
+  await sincronizar();
+  await tab(p, 'Inicio');
+  await p.locator('#avisoScriptCaido', { hasText: 'desde hace 5 h' }).waitFor();
+  estado.ultimaCaptura = new Date().toISOString();
+  await sincronizar();
+  await p.locator('#avisoScriptCaido').waitFor({ state: 'detached' });
 });
 
 prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {

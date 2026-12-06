@@ -18,6 +18,12 @@
 - GitHub Actions al día (Node 24, acciones fijadas por SHA, permisos de solo lectura, Dependabot
   para acciones y npm). `npm audit` sin vulnerabilidades.
 
+### Ingesta
+- **Aviso si el script de Gmail deja de correr**: el script guarda la hora de su última pasada y
+  la app, si lleva más de una hora sin latido (permiso de Google vencido, activador borrado), lo
+  dice en Inicio y en Más > Ingesta, con qué revisar. Antes los movimientos simplemente dejaban de
+  llegar sin ningún aviso.
+
 ### Copias de seguridad
 - **Arreglo importante**: la copia **cifrada** fallaba ("Maximum call stack size exceeded") con
   unos 600 movimientos o más. Ahora funciona con copias de varios MB (probado con ~5.000).
@@ -33,7 +39,8 @@
 - El análisis local del mes usa **tu meta de ahorro** (no un 10-20 % fijo), no calcula tasa de
   ahorro en un mes sin ingresos y, si en promedio gastas más de lo que entra, lo dice en vez de
   hablar de "capacidad de ahorro negativa".
-- Fin de los "día(s)" e "indicador(es)": "corte hoy", "vence mañana", "4 indicadores".
+- Fin de los "día(s)", "mensaje(s)" e "indicador(es)": "corte hoy", "límite de pago mañana",
+  "1 movimiento por revisar", "4 indicadores".
 
 ### Interno
 - Copias e instalación salen de `js/app.js` a `js/ui/copias.js` y `js/ui/instalar.js` (sin

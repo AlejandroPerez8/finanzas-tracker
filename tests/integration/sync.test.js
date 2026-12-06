@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crearMock, TOKEN_MOCK } from '../../integraciones/apps_script/mock/server.js';
-import { crearCliente, sincronizar, validarItem, urlValida, ErrorSync } from '../../js/services/sync.js';
+import {
+  crearCliente,
+  sincronizar,
+  validarItem,
+  urlValida,
+  ErrorSync,
+  atrasoCaptura,
+  avisoCaptura,
+} from '../../js/services/sync.js';
 import { crearRegistro } from '../../js/parsers/registry.js';
 import { procesarMensaje } from '../../js/services/ingesta.js';
 import { migrar } from '../../js/services/migraciones.js';
@@ -279,4 +287,31 @@ test('un correo con remitente no verificado nunca se confirma solo y queda marca
   assert.equal(mov.estado, 'pendiente_revision');
   assert.equal(mov.remitenteNoVerificado, true);
   assert.equal(saldoCuenta(e.datos.accounts[0], e.datos.transactions), 0, 'no toca el saldo hasta revisarlo');
+});
+
+test('latido: avisa si el disparador de Gmail lleva más de una hora sin correr', async (t) => {
+  const e = await escenario(t);
+  e.datos.settings.ingesta = { activa: true };
+  await sincronizar({ ...e, guardar: async () => {} });
+  assert.ok(e.datos.settings.sync.atrasoCapturaMin <= 1);
+  assert.equal(avisoCaptura(e.datos.settings), null, 'script al día: sin aviso');
+
+  e.estado.ultimaCaptura = new Date(Date.now() - 3 * 3600_000).toISOString();
+  await sincronizar({ ...e, guardar: async () => {} });
+  assert.match(avisoCaptura(e.datos.settings), /desde hace 3 h/);
+
+  e.datos.settings.ingesta.activa = false;
+  assert.equal(avisoCaptura(e.datos.settings), null, 'ingesta apagada: sin aviso');
+});
+
+test('latido: un script anterior a 6.1 (sin ultimaCaptura) no dispara avisos falsos', () => {
+  assert.equal(atrasoCaptura({ serverTime: '2026-12-06T10:00:00-05:00' }), null);
+  assert.equal(atrasoCaptura({}), null);
+  assert.equal(
+    atrasoCaptura({ serverTime: '2026-12-06T10:00:00-05:00', ultimaCaptura: '2026-12-04T10:00:00-05:00' }),
+    2880,
+  );
+  const settings = { ingesta: { activa: true }, sync: { atrasoCapturaMin: 2880 } };
+  assert.match(avisoCaptura(settings), /hace 2 días/);
+  assert.equal(avisoCaptura({ ingesta: { activa: true }, sync: { atrasoCapturaMin: null } }), null);
 });

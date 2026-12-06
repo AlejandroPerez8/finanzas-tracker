@@ -117,7 +117,7 @@ function doPost(e) {
 function accionPing_() {
   const filas = leerFilas_();
   const pendientes = filas.filter(function (f) { return f[COL.estado] === 'nuevo'; }).length;
-  return { ok: true, version: VERSION_CONTRATO, serverTime: ahoraIso_(), pendientes: pendientes };
+  return { ok: true, version: VERSION_CONTRATO, serverTime: ahoraIso_(), ultimaCaptura: ultimaCaptura_(), pendientes: pendientes };
 }
 
 function accionPending_(p) {
@@ -143,7 +143,14 @@ function accionPending_(p) {
       textoRelevante: String(f[COL.texto]),
     });
   }
-  return { ok: true, version: VERSION_CONTRATO, serverTime: ahoraIso_(), cursor: String(cursor), items: items };
+  return {
+    ok: true,
+    version: VERSION_CONTRATO,
+    serverTime: ahoraIso_(),
+    ultimaCaptura: ultimaCaptura_(),
+    cursor: String(cursor),
+    items: items,
+  };
 }
 
 function accionAck_(p) {
@@ -196,6 +203,13 @@ function capturarGmail() {
     hilo.addLabel(etiqueta);
   });
   if (nuevos.length) agregarFilas_(nuevos);
+  // Latido: la app avisa si el disparador deja de correr (permiso vencido, script desactivado).
+  props.setProperty('ULTIMA_CAPTURA', ahoraIso_());
+}
+
+/** Fin de la última pasada completa de capturarGmail, o null si nunca ha corrido. */
+function ultimaCaptura_() {
+  return PropertiesService.getScriptProperties().getProperty('ULTIMA_CAPTURA');
 }
 
 /** 'bancolombia' si el correo viene de un dominio del banco con DKIM válido; si no, 'no_verificado'. */

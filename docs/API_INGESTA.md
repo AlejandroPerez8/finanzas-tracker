@@ -16,12 +16,13 @@ cualquier `GET` responde `use_post` sin mirar el token, y la app ya no intenta p
 el token con `rotarToken()` si sospechas que se filtró.
 
 ## Probar conexión (extensión de esta implementación)
-`{ "action": "ping" }` → `{ "ok": true, "version": 1, "serverTime": "…", "pendientes": 3 }`
+`{ "action": "ping" }` → `{ "ok": true, "version": 1, "serverTime": "…", "ultimaCaptura": "…", "pendientes": 3 }`
 
 ## Consultar nuevos
 `{ "action": "pending", "cursor": "C", "limit": 50 }` (`limit` entre 1 y 100)
 ```json
-{ "ok": true, "version": 1, "serverTime": "2026-11-07T08:00:00-05:00", "cursor": "123",
+{ "ok": true, "version": 1, "serverTime": "2026-11-07T08:00:00-05:00",
+  "ultimaCaptura": "2026-11-07T07:50:03-05:00", "cursor": "123",
   "items": [{ "rowId": "r_000123", "source": "gmail", "messageId": "opaque-id",
     "receivedAt": "2026-11-07T07:58:12-05:00", "senderTag": "bancolombia",
     "textoRelevante": "Máximo 600 caracteres, sin enlaces" }] }
@@ -30,6 +31,10 @@ el token con `rotarToken()` si sospechas que se filtró.
 Gmail verificó su firma DKIM; si no, `no_verificado`. La app nunca confirma sola un `no_verificado`:
 lo deja por revisar con el aviso "Remitente no verificado". Si el banco cambia de dominio, ejecuta
 `diagnosticarRemitentes()` en el editor para ver qué llega.
+
+`ultimaCaptura` (desde 6.1) es el fin de la última pasada completa de `capturarGmail`, o `null` si
+nunca ha corrido. La app la compara con `serverTime` (ambas del reloj del script) y, si pasa más de
+una hora, avisa en Inicio que el disparador dejó de correr. Un script sin este campo no genera avisos.
 
 Solo devuelve filas sin confirmar. El cursor es opaco (en Code.gs, el número del último `rowId` revisado, así que no se corre cuando se archivan filas). Una respuesta sin elementos significa que no hay más.
 
