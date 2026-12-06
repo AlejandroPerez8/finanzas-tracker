@@ -144,11 +144,12 @@ try {
 
   // Presupuesto → "Puedes gastar hoy".
   await tab('Más');
-  const pres = p.locator('#vistaPresupuesto');
-  await pres.locator('summary', { hasText: 'Agregar presupuesto' }).click();
+  // El formulario de presupuesto, no el de Programados (que también tiene "Categoría" y "Guardar").
+  const pres = p.locator('#vistaPresupuesto details', { hasText: 'Agregar presupuesto' });
+  await pres.locator('summary').click();
   await pres.getByLabel('Categoría').fill('Alimentación');
   await pres.getByLabel('Límite mensual').fill('600000');
-  await pres.getByRole('button', { name: 'Guardar' }).click();
+  await pres.getByRole('button', { name: 'Guardar', exact: true }).click();
   await p.waitForTimeout(300);
   await tab('Inicio');
   const ritmo = await p
