@@ -4,7 +4,7 @@
  */
 
 import { aEntero } from './money.js';
-import { diasEntre, diaBogota, diaDelMes, sumarMeses } from './fechas.js';
+import { diasEntre, diaBogota, diaDelMes, sumarMeses, textoDias } from './fechas.js';
 import { efectoEnTarjeta } from './movimientos.js';
 
 /** Tasa mensual vencida equivalente a una efectiva anual en porcentaje: (1+EA)^(1/12) − 1. */
@@ -133,7 +133,7 @@ export function alertasTarjeta(tarjeta, saldo, opciones = {}) {
       tipo: 'corte',
       nivel: 'info',
       dias: diasCorte,
-      mensaje: `${nombre}: corte en ${diasCorte} día(s).`,
+      mensaje: `${nombre}: corte ${textoDias(diasCorte)}.`,
     });
   }
   const yaPagado = cicloActual?.pagado && cicloActual.fechaLimitePago === limitePago;

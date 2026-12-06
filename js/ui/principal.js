@@ -211,6 +211,24 @@ export async function iniciarInterfaz(interfaz, ctx) {
   copias.iniciar();
   instalar.iniciar();
   await panel.exigirPin();
+  bloquearAlVolver(panel);
   registrarServiceWorker();
   ingesta.iniciar();
+}
+
+/*
+ * En el iPhone la app instalada sigue viva en segundo plano: sin esto, quien tome el teléfono
+ * la ve abierta sin PIN. Tras 2 minutos fuera, se vuelve a pedir el PIN (o Face ID).
+ */
+export const BLOQUEO_FONDO_MS = 2 * 60_000;
+function bloquearAlVolver(panel) {
+  let oculto = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      oculto = Date.now();
+      return;
+    }
+    if (oculto !== null && Date.now() - oculto >= BLOQUEO_FONDO_MS) panel.exigirPin();
+    oculto = null;
+  });
 }

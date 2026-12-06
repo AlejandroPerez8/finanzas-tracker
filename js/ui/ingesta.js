@@ -565,7 +565,7 @@ export function crearIngestaUI(ctx, recursos) {
       ],
       String(c.intervaloMin ?? 0),
     );
-    const auto = h('input', { type: 'checkbox', checked: c.autoConfirmar !== false });
+    const auto = h('input', { type: 'checkbox', role: 'switch', checked: c.autoConfirmar !== false });
     const umbral = selector(
       [
         ['0.9', 'Alta (90 %)'],
@@ -574,7 +574,7 @@ export function crearIngestaUI(ctx, recursos) {
       ],
       String(c.umbralAutoConfirmar ?? 0.9),
     );
-    const conservar = h('input', { type: 'checkbox', checked: !!c.conservarTexto });
+    const conservar = h('input', { type: 'checkbox', role: 'switch', checked: !!c.conservarTexto });
     const dias = h('input', {
       type: 'number',
       min: '1',

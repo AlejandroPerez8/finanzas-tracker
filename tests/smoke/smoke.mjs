@@ -461,6 +461,57 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
     () => window.getComputedStyle(document.getElementById('overlayPin')).backgroundColor,
   );
   assert.ok(!/rgba\(.*,\s*0?\.\d+\)/.test(fondo), `bloqueo translúcido: ${fondo}`);
+
+  // Cinco PIN errados frenan los intentos, incluso el PIN correcto, aunque se recargue.
+  const pin = p.locator('input[aria-label="PIN"]');
+  const mensaje = p.locator('#overlayPin [role="alert"]');
+  for (let i = 0; i < 5; i++) {
+    await pin.fill('0000');
+    await pin.press('Enter');
+    await p.waitForFunction((n) => {
+      const r = JSON.parse(localStorage.getItem('finanzas-pin-fallos') || '{}');
+      return r.fallos === n;
+    }, i + 1);
+  }
+  await mensaje.filter({ hasText: 'Espera 30 s' }).waitFor();
+  await p.reload();
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await mensaje.filter({ hasText: 'Demasiados intentos' }).waitFor();
+  assert.ok(!(await p.locator('#overlayPin').isHidden()), 'el freno dejó pasar el PIN');
+
+  // Pasada la espera, el PIN correcto abre y borra el freno.
+  await p.evaluate(() => {
+    const r = JSON.parse(localStorage.getItem('finanzas-pin-fallos'));
+    localStorage.setItem('finanzas-pin-fallos', JSON.stringify({ ...r, hasta: 0 }));
+  });
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
+  assert.equal(await p.evaluate(() => localStorage.getItem('finanzas-pin-fallos')), null);
+
+  // Más de 2 minutos en segundo plano: al volver se pide el PIN otra vez.
+  const cambiarVisibilidad = (estado, adelantoMs = 0) =>
+    p.evaluate(
+      ([e, ms]) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e });
+        if (ms) {
+          const real = Date.now;
+          Date.now = () => real() + ms;
+        }
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      [estado, adelantoMs],
+    );
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 30_000);
+  assert.ok(await p.locator('#overlayPin').isHidden(), 'se bloqueó tras solo 30 s fuera');
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 3 * 60_000);
+  await p.locator('#overlayPin').waitFor({ state: 'visible' });
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
   await contexto.close();
 });
 
@@ -539,6 +590,18 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
 });
 
 /** Guarda `json` como datos de la app y recarga. */
+prueba('dentro de un iframe de otro sitio la app no se muestra (antimarcos)', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  // Una página en blanco (otro origen) que mete la app en un marco.
+  await p.setContent(`<iframe src="${BASE}" width="390" height="600"></iframe>`);
+  const marco = await (await p.waitForSelector('iframe')).contentFrame();
+  await marco.waitForLoadState('load');
+  const visible = await marco.evaluate(() => window.getComputedStyle(document.documentElement).display);
+  if (visible !== 'none') throw new Error(`la app se ve dentro del marco (display: ${visible})`);
+  await contexto.close();
+});
+
 async function sembrar(p, json) {
   await p.evaluate(
     (valor) =>

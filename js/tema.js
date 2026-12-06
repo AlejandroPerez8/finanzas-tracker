@@ -13,3 +13,13 @@
   if (tema === 'claro') document.documentElement.setAttribute('data-theme', 'light');
   else if (tema === 'oscuro') document.documentElement.setAttribute('data-theme', 'dark');
 })();
+
+/*
+ * Antimarcos: GitHub Pages no permite la cabecera frame-ancestors (y en <meta> no vale), así que
+ * si otra página mete la app en un iframe para engañar al tocar el PIN, la app no se muestra.
+ */
+(function () {
+  if (window.top === window.self) return;
+  // Chrome no deja que un iframe navegue la ventana de arriba sin un toque: solo se oculta.
+  document.documentElement.style.display = 'none';
+})();

@@ -2,7 +2,7 @@
 
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes } from '../domain/fechas.js';
+import { diaBogota, ultimoDiaMes, textoDias } from '../domain/fechas.js';
 import {
   patrimonio,
   avancePresupuestos,
@@ -27,6 +27,33 @@ import { CATEGORIAS_GASTO } from '../domain/categorias.js';
 
 export const VERSION_APP = '6.1.0';
 const ITERACIONES_PIN = 200000;
+
+/*
+ * Freno a quien prueba PIN al azar: tras 5 fallos, espera de 30 s que se duplica en cada fallo
+ * (tope 15 min). Vive en localStorage para que recargar la página no la borre.
+ */
+const LLAVE_FALLOS_PIN = 'finanzas-pin-fallos';
+const FALLOS_LIBRES = 5;
+export function esperaPin(fallos) {
+  if (fallos < FALLOS_LIBRES) return 0;
+  return Math.min(30_000 * 2 ** (fallos - FALLOS_LIBRES), 15 * 60_000);
+}
+function leerFallosPin() {
+  try {
+    const r = JSON.parse(localStorage.getItem(LLAVE_FALLOS_PIN) || '{}');
+    return { fallos: Number(r.fallos) || 0, hasta: Number(r.hasta) || 0 };
+  } catch {
+    return { fallos: 0, hasta: 0 };
+  }
+}
+function guardarFallosPin(r) {
+  try {
+    if (r) localStorage.setItem(LLAVE_FALLOS_PIN, JSON.stringify(r));
+    else localStorage.removeItem(LLAVE_FALLOS_PIN);
+  } catch {
+    // Sin localStorage el freno dura lo que dure la pestaña.
+  }
+}
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -42,15 +69,6 @@ async function hashPin(pin, salBase64) {
     256,
   );
   return { hash: aBase64(bits), sal: aBase64(sal) };
-}
-
-/** "en 3 días", "mañana", "hoy", "hace 2 días". */
-function textoDias(dias) {
-  if (dias == null) return 'este mes';
-  if (dias === 0) return 'hoy';
-  if (dias === 1) return 'mañana';
-  if (dias === -1) return 'ayer';
-  return dias > 0 ? `en ${dias} días` : `hace ${-dias} días`;
 }
 
 /** Anillo de avance (0 a 100) dibujado en SVG; el número va encima como texto normal. */
@@ -284,7 +302,7 @@ export function crearPanelUI(ctx, ingesta) {
                 h(
                   'span',
                   { class: 'nota' },
-                  `Puntaje de 0 a 100 con ${nota.evaluados} indicador(es). Abajo, qué mueve cada uno.`,
+                  `Puntaje de 0 a 100 con ${nota.evaluados} ${nota.evaluados === 1 ? 'indicador' : 'indicadores'}. Abajo, qué mueve cada uno.`,
                 ),
               ),
             )
@@ -494,6 +512,7 @@ export function crearPanelUI(ctx, ingesta) {
     const datos = ctx.datos();
     const discreto = h('input', {
       type: 'checkbox',
+      role: 'switch',
       checked: !!datos.settings.discreto,
       onchange: accion(async (e) => {
         datos.settings.discreto = e.target.checked;
@@ -747,10 +766,12 @@ export function crearPanelUI(ctx, ingesta) {
   }
 
   /** Pide Face ID / huella (si está activo) o el PIN antes de mostrar la app. */
+  let pidiendoPin = null;
   function exigirPin() {
     const { pinHash, pinSal, biometria } = ctx.datos().settings;
     if (!pinHash) return Promise.resolve();
-    return new Promise((resolve) => {
+    if (pidiendoPin) return pidiendoPin;
+    pidiendoPin = new Promise((resolve) => {
       const caja = document.getElementById('overlayPin');
       const entrada = h('input', {
         type: 'password',
@@ -762,15 +783,27 @@ export function crearPanelUI(ctx, ingesta) {
       const mensaje = h('p', { role: 'alert', class: 'nota' });
       const abrir = () => {
         caja.hidden = true;
+        guardarFallosPin(null);
+        pidiendoPin = null;
         resolve();
       };
       const validar = async () => {
-        const { hash } = await hashPin(entrada.value, pinSal);
-        if (hash === pinHash) abrir();
-        else {
-          mensaje.textContent = 'PIN incorrecto';
+        const freno = leerFallosPin();
+        const faltan = Math.ceil((freno.hasta - Date.now()) / 1000);
+        if (faltan > 0) {
+          mensaje.textContent = `Demasiados intentos. Espera ${faltan} s y vuelve a probar.`;
           entrada.value = '';
+          return;
         }
+        const { hash } = await hashPin(entrada.value, pinSal);
+        if (hash === pinHash) return abrir();
+        const fallos = freno.fallos + 1;
+        const espera = esperaPin(fallos);
+        guardarFallosPin({ fallos, hasta: espera ? Date.now() + espera : 0 });
+        mensaje.textContent = espera
+          ? `PIN incorrecto. Espera ${Math.round(espera / 1000)} s antes de otro intento.`
+          : 'PIN incorrecto';
+        entrada.value = '';
       };
       let intentando = false;
       const conBiometria = async (automatico = false) => {
@@ -821,6 +854,7 @@ export function crearPanelUI(ctx, ingesta) {
         conBiometria(true);
       } else entrada.focus();
     });
+    return pidiendoPin;
   }
 
   return { renderHoy, renderPanel, renderPresupuesto, renderAjustes, renderOnboarding, exigirPin };

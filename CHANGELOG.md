@@ -9,6 +9,12 @@
   script ahora exige un dominio del banco **con firma DKIM verificada por Gmail**; lo demás llega
   como "Remitente no verificado", nunca se confirma solo y se marca en rojo al revisarlo.
 - **El token ya no puede viajar en la URL**: el script dejó de atender GET y la app dejó de intentarlo.
+- **La app se vuelve a bloquear** tras 2 minutos en segundo plano (en el iPhone la app instalada
+  sigue abierta; antes, quien tomara el teléfono la veía sin PIN).
+- **Freno a los PIN al azar**: tras 5 intentos fallidos hay que esperar 30 s, y la espera se
+  duplica con cada fallo (tope 15 min). Recargar la página no la borra.
+- **Antimarcos**: si otro sitio mete la app en un iframe (para engañarte al tocar o escribir el
+  PIN), la app no se muestra. GitHub Pages no permite la cabecera que lo haría.
 - GitHub Actions al día (Node 24, acciones fijadas por SHA, permisos de solo lectura, Dependabot
   para acciones y npm). `npm audit` sin vulnerabilidades.
 
@@ -21,11 +27,19 @@
   inactividad (Diagnóstico muestra si lo concedió).
 - Restaurar una copia ya no apaga tu PIN ni Face ID de este dispositivo.
 
+### Diseño y textos
+- Las opciones de encender/apagar de Ajustes (confirmar solo con confianza alta, guardar texto,
+  modo discreto) son interruptores, como el del recordatorio diario.
+- El análisis local del mes usa **tu meta de ahorro** (no un 10-20 % fijo), no calcula tasa de
+  ahorro en un mes sin ingresos y, si en promedio gastas más de lo que entra, lo dice en vez de
+  hablar de "capacidad de ahorro negativa".
+- Fin de los "día(s)" e "indicador(es)": "corte hoy", "vence mañana", "4 indicadores".
+
 ### Interno
 - Copias e instalación salen de `js/app.js` a `js/ui/copias.js` y `js/ui/instalar.js` (sin
   `innerHTML`).
 - El script escribe los correos nuevos en lote (una lectura y una escritura de la hoja por pasada).
-- Las pruebas de humo (13 flujos en Chrome, ahora con copia cifrada grande y Face ID simulado)
+- Las pruebas de humo (14 flujos en Chrome, ahora con copia cifrada grande, Face ID simulado, freno del PIN, bloqueo al volver y antimarcos)
   corren también en GitHub Actions.
 
 ## 6.0.1
