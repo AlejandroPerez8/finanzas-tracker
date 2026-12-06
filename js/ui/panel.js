@@ -743,7 +743,7 @@ export function crearPanelUI(ctx, ingesta) {
       h(
         'div',
         { class: 'card onboarding' },
-        h('h3', {}, 'Para empezar'),
+        h('h2', {}, 'Para empezar'),
         pasos.map(([hecho, texto, tab]) =>
           h(
             'button',

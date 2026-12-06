@@ -39,6 +39,8 @@
 - El análisis local del mes usa **tu meta de ahorro** (no un 10-20 % fijo), no calcula tasa de
   ahorro en un mes sin ingresos y, si en promedio gastas más de lo que entra, lo dice en vez de
   hablar de "capacidad de ahorro negativa".
+- La guía inicial usa el nivel de encabezado correcto (lectores de pantalla) y la lista de
+  reportes dice "sin ingresos" en vez de "0 % ahorro" cuando no hubo ingresos.
 - Fin de los "día(s)", "mensaje(s)" e "indicador(es)": "corte hoy", "límite de pago mañana",
   "1 movimiento por revisar", "4 indicadores".
 

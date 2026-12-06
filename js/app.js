@@ -1383,7 +1383,7 @@ import { iconoHtml } from './ui/iconos.js';
           ? `<div class="ai-box"><div class="ai-meta">Análisis local (sin IA) · ${r.aiDate||''}</div>${r.aiHtml}</div>`
           : `<button class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${r.monthKey}">Generar análisis</button>`);
       return `<div class="report-card">
-        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.savingsRate}% ahorro</span></div>
+        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.income>0 ? `${r.savingsRate} % ahorro` : 'sin ingresos'}</span></div>
         <div class="report-stats">
           <div class="stat"><div class="v color-ingreso">${formatCOP(r.income)}</div><div class="l">Ingresos</div></div>
           <div class="stat"><div class="v color-gasto">${formatCOP(r.expense)}</div><div class="l">Gastos</div></div>

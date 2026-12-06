@@ -1612,8 +1612,9 @@ div.chip-urgente {
 .onboarding {
   margin-bottom: 28px;
 }
-.onboarding h3 {
+.onboarding h2 {
   margin-bottom: 10px;
+  font-size: 1.17em;
 }
 .onboarding .btn-ghost {
   height: auto;
