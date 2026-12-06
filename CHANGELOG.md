@@ -1,5 +1,39 @@
 # Cambios
 
+## 6.2.0
+### Android
+- **"Atrás" funciona como en una app nativa**: cierra la ventana abierta, vuelve a la pestaña
+  anterior y, desde Inicio, sale. Antes el gesto o botón atrás cerraba la app desde cualquier pantalla.
+- **Atajo en el ícono**: mantén presionado el ícono de la app y toca "Registrar rápido".
+- **El logo nuevo llega a la app instalada**: los íconos cambian de nombre (`*-v6.png`), así Chrome
+  ve un ícono distinto en el manifiesto y no puede recibir el viejo desde la caché del celular.
+
+### Registrar
+- **Registro rápido en una línea** (Movs, y el botón +): "almuerzo 18k efectivo", "+1,2M nómina",
+  "uber 12.500 nequi ayer", "mercado 250 mil tc 3 cuotas". Entiende k, mil, M y "palos", hoy/ayer/
+  dd-mm, la cuenta por su nombre, "efectivo", "tc" o la tarjeta, y cuotas. Muestra qué va a guardar
+  antes de guardarlo.
+- **Confirmar en lote** los pendientes completos. Quedan fuera, para revisar uno a uno, los correos
+  de remitente no verificado, los posibles duplicados y los que no tienen cuenta.
+
+### Finanzas
+- **"Puedes gastar hoy" descuenta los cobros fijos que faltan** este mes (programados y recurrentes
+  como el arriendo) y lo dice. Antes, el día 1 te dejaba gastar el dinero del arriendo del día 5.
+- El cierre estimado y Próximos pagos incluyen los programados (también el sueldo, como dinero que
+  entra) sin contar dos veces un recurrente que además está programado.
+
+### Seguridad
+- El PIN usa 600.000 iteraciones de PBKDF2-SHA256 (antes 200.000), como recomienda OWASP. Un PIN
+  existente se actualiza solo la próxima vez que lo escribes bien.
+
+### Diseño
+- Más tiene un índice arriba para ir directo a cada sección.
+- Las filas desplegables responden al toque.
+
+### Pruebas
+- 19 flujos de humo (nuevos: atrás de Android, registro rápido y atajo, confirmar en lote, PIN
+  viejo que se actualiza). La prueba de caché offline también exige los íconos del manifiesto.
+
 ## 6.1.0
 ### Seguridad
 - **Entrar con Face ID o huella** (Más > Seguridad, con el PIN activo). Usa WebAuthn: la llave

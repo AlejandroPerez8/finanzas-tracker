@@ -11,6 +11,7 @@ export function exportable(datos) {
   }
   delete copia.settings?.pinHash;
   delete copia.settings?.pinSal;
+  delete copia.settings?.pinIteraciones;
   delete copia.settings?.apiKey;
   // La llave de Face ID / huella pertenece a este dispositivo: en otro no serviría.
   delete copia.settings?.biometria;

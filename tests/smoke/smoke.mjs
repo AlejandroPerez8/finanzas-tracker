@@ -522,6 +522,33 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
   await pin.fill('2580');
   await pin.press('Enter');
   await p.locator('#overlayPin').waitFor({ state: 'hidden' });
+  assert.equal((await datos(p)).settings.pinIteraciones, 600000, 'PIN nuevo con 600.000 iteraciones');
+
+  // Un PIN de antes de 6.2 (200.000 iteraciones, sin pinIteraciones) abre y se rehace con 600.000.
+  const legado = await datos(p);
+  const { hash, sal } = await p.evaluate(async () => {
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    const clave = await crypto.subtle.importKey('raw', new TextEncoder().encode('2580'), 'PBKDF2', false, [
+      'deriveBits',
+    ]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: sal, iterations: 200000, hash: 'SHA-256' },
+      clave,
+      256,
+    );
+    const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+    return { hash: b64(bits), sal: b64(sal) };
+  });
+  Object.assign(legado.settings, { pinHash: hash, pinSal: sal });
+  delete legado.settings.pinIteraciones;
+  await sembrar(p, JSON.stringify(legado));
+  await p.reload();
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
+  const migrado = (await datos(p)).settings;
+  assert.equal(migrado.pinIteraciones, 600000, 'el PIN viejo se rehízo');
+  assert.notEqual(migrado.pinHash, hash);
   await contexto.close();
 });
 
@@ -668,6 +695,140 @@ prueba('programado sin correo se registra solo una vez y el ajuste de saldo trae
   await cuenta.locator('.aj-real').fill(String(2000000 - 1200000 + 1234));
   await cuenta.locator('.aj-btn').click();
   await p.waitForFunction(() => document.body.textContent.includes('ya coincide'));
+  await contexto.close();
+});
+
+prueba(
+  'Android: "atrás" cierra la ventana, vuelve de pestaña y el índice de Más lleva a cada sección',
+  async () => {
+    const { pagina: p, contexto } = await nuevaPagina();
+    COMPARTIDO.p = p;
+    await p.goto(BASE);
+    await p.waitForSelector('#vistaPanel .patrimonio-neto');
+    await tab(p, 'Tarjetas');
+    await tab(p, 'Más');
+    const visible = (sel) => p.locator(sel).first().isVisible();
+    await p.goBack();
+    await p.waitForFunction(() =>
+      document.querySelector('[aria-current="page"]')?.textContent.includes('Tarjetas'),
+    );
+    await p.goBack();
+    await p.waitForFunction(() =>
+      document.querySelector('[aria-current="page"]')?.textContent.includes('Inicio'),
+    );
+    assert.ok(p.url().startsWith(BASE), 'sigue en la app');
+
+    // Con una ventana abierta, "atrás" la cierra y no cambia de pestaña.
+    await tab(p, 'Ahorro');
+    await p.click('#accFormToggle');
+    await p.fill('#accName', 'Ahorros');
+    await p.fill('#accBalance', '1000');
+    await p.click('#addAccBtn');
+    const fila = p.locator('#accountsList .acc-row').first();
+    await fila.evaluate((d) => (d.open = true));
+    await fila.locator('.acc-del-btn').click();
+    await p.locator('#confirmOverlay.show').waitFor();
+    await p.goBack();
+    await p.locator('#confirmOverlay.show').waitFor({ state: 'detached' });
+    assert.ok(await visible('#accountsList .acc-row'), 'cancelar no borró la cuenta');
+    assert.ok(
+      await p.evaluate(() => document.querySelector('[aria-current="page"]').textContent.includes('Ahorro')),
+      'sigue en Ahorro',
+    );
+
+    // Índice de Más.
+    await tab(p, 'Más');
+    const chips = p.locator('#indiceMas .chip-indice');
+    assert.ok((await chips.count()) >= 8, 'una entrada por sección');
+    await chips.filter({ hasText: 'Seguridad' }).click();
+    await p.waitForFunction(() => {
+      const t = [...document.querySelectorAll('.section-head h2')].find((h) => h.textContent === 'Seguridad');
+      const y = t.getBoundingClientRect().top;
+      return y >= 0 && y < 120;
+    });
+    await contexto.close();
+  },
+);
+
+prueba('registro rápido en una línea, botón + y atajo del ícono (?rapido)', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Ahorros');
+  await p.fill('#accBalance', '500000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+
+  // El + lleva al registro rápido con el cursor puesto.
+  await tab(p, 'Inicio');
+  await p.click('#fabRegistrar');
+  await p.waitForFunction(() => document.activeElement?.id === 'entradaRapida');
+  const entrada = p.locator('#entradaRapida');
+  await entrada.fill('almuerzo');
+  await p.locator('#previaRapida.error', { hasText: 'Falta el monto' }).waitFor();
+  assert.ok(await p.locator('#seccionRapido button.btn-accent').isDisabled());
+  await entrada.fill('almuerzo 18k ayer');
+  await p.locator('#previaRapida', { hasText: 'Gasto' }).waitFor();
+  await entrada.press('Enter');
+  await p.waitForFunction(() => document.getElementById('entradaRapida').value === '');
+  const d = await datos(p);
+  const mov = d.transactions.find((t) => t.comercio === 'Almuerzo');
+  assert.equal(mov.amount, 18000);
+  assert.equal(mov.type, 'expense');
+
+  // Atajo del ícono: abre directo en el registro rápido y limpia la URL.
+  await p.goto(`${BASE}?rapido`);
+  await p.waitForFunction(() => document.activeElement?.id === 'entradaRapida');
+  assert.ok(!p.url().includes('rapido'), 'la URL queda limpia');
+  await contexto.close();
+});
+
+prueba('confirmar en lote deja fuera el remitente no verificado y los posibles duplicados', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  const d = datosReales();
+  const cuentaId = d.accounts[0].id;
+  const base = {
+    type: 'expense',
+    accountId: cuentaId,
+    estado: 'pendiente_revision',
+    fuentes: [],
+    origen: 'gmail',
+    category: 'Otros',
+  };
+  d.transactions.push(
+    { ...base, id: 'l1', amount: 11000, date: '2026-12-01', comercio: 'UNO' },
+    { ...base, id: 'l2', amount: 22000, date: '2026-12-02', comercio: 'DOS' },
+    { ...base, id: 'l3', amount: 33000, date: '2026-12-03', comercio: 'FALSO', remitenteNoVerificado: true },
+  );
+  await p.evaluate(
+    (valor) =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => {
+          const tx = r.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(valor, 'finance-data');
+          tx.oncomplete = res;
+        };
+      }),
+    JSON.stringify(d),
+  );
+  await p.reload();
+  await tab(p, 'Movs');
+  const boton = p.locator('#confirmarLote');
+  await boton.waitFor();
+  assert.match(await boton.textContent(), /Confirmar 2 completos/);
+  await boton.click();
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => !document.getElementById('confirmarLote'));
+  const estados = Object.fromEntries(
+    (await datos(p)).transactions.filter((t) => /^l\d$/.test(t.id)).map((t) => [t.id, t.estado]),
+  );
+  assert.deepEqual(estados, { l1: 'confirmado', l2: 'confirmado', l3: 'pendiente_revision' });
   await contexto.close();
 });
 

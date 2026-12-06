@@ -62,7 +62,7 @@ export function crearCopiasUI(ctx) {
         token: actual.ingesta.token,
       };
     }
-    for (const clave of ['pinHash', 'pinSal', 'biometria']) {
+    for (const clave of ['pinHash', 'pinSal', 'pinIteraciones', 'biometria']) {
       if (actual[clave]) nuevos.settings[clave] = actual[clave];
     }
     // Acabas de usar una copia: cuenta como copia reciente.

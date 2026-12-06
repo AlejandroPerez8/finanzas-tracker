@@ -11,6 +11,7 @@ import { indicadoresSalud, puntajeSalud, ritmoDelMes, metaAhorro } from '../../j
 import { saldoDeuda, saldoCuenta, estadisticasMes, tipoCanonico } from '../../js/domain/movimientos.js';
 import { patrimonio, detectarRecurrentes } from '../../js/domain/presupuesto.js';
 import { migrar, VERSION_ACTUAL } from '../../js/services/migraciones.js';
+import { crearProgramado, aplicarProgramados, fijosPorVenir } from '../../js/domain/programados.js';
 
 /**
  * Salario de $3.000.000 el día 1, arriendo de $1.000.000 el día 5 (recurrente) y mercado de
@@ -278,8 +279,14 @@ test('meta de ahorro: configurable y con límites sensatos', () => {
   assert.equal(ahorro.estado, 'alerta');
   assert.match(ahorro.meta, /60 %/);
   assert.match(ahorro.consejo, /60 %/);
-  // "Puedes gastar hoy" reserva esa misma meta: 40 % de 3.000.000 entre 30 días.
-  assert.equal(ritmoDelMes(d, '2026-11-01').porDia, 40000);
+  // "Puedes gastar hoy" reserva esa misma meta (40 % de 3.000.000 = 1.200.000) y además el arriendo
+  // recurrente de 1.000.000 que llega el día 5: (1.200.000 − 1.000.000) / 30 días.
+  const ritmo = ritmoDelMes(d, '2026-11-01');
+  assert.equal(ritmo.comprometido, 1000000);
+  assert.equal(ritmo.porDia, 6666);
+  // Ya cobrado el arriendo, deja de restarse como pendiente (y cuenta como gasto del mes).
+  d.mov({ type: 'expense', amount: 1000000, date: '2026-11-05', category: 'Vivienda', comercio: 'ARRIENDO' });
+  assert.equal(ritmoDelMes(d, '2026-11-06').comprometido, 0);
 });
 
 test('puntaje de salud: promedio de lo evaluable, sin nota cuando no hay datos', () => {
@@ -334,4 +341,43 @@ test('migración a v3: lo que entró por mensaje de texto queda como importació
   assert.equal(datos.settings.metaAhorro, 20);
   assert.equal(datos.settings.reminderOn, true);
   assert.ok(!JSON.stringify(datos).includes('sms'));
+});
+
+test('programados: cuentan en puedes gastar hoy, cierre estimado y próximos pagos, sin duplicar recurrentes', () => {
+  const d = persona();
+  d.programados = [
+    crearProgramado({
+      ...{ id: 'arr', nombre: 'Arriendo', tipo: 'expense', monto: 1000000, accountId: 'b', dia: 5 },
+      hoy: '2026-11-01',
+    }),
+    crearProgramado({
+      ...{ id: 'net', nombre: 'Netflix', tipo: 'expense', monto: 40000, accountId: 'b', dia: 20 },
+      hoy: '2026-11-01',
+    }),
+    crearProgramado({
+      ...{ id: 'sue', nombre: 'Sueldo', tipo: 'income', monto: 3000000, accountId: 'b', dia: 30 },
+      hoy: '2026-11-01',
+    }),
+  ];
+  // ARRIENDO es recurrente y también está programado: se cuenta una sola vez.
+  const fijos = fijosPorVenir(d, '2026-11-01');
+  assert.deepEqual(
+    fijos.map((f) => [f.titulo, f.origen]),
+    [
+      ['Arriendo', 'programado'],
+      ['Netflix', 'programado'],
+    ],
+  );
+  assert.equal(ritmoDelMes(d, '2026-11-01').comprometido, 1040000);
+  assert.equal(proyeccionCierre(d, '2026-11-01').fijosPendientes, 1040000);
+  const proximos = proximosCompromisos(d, '2026-11-01');
+  assert.equal(proximos.filter((p) => /arriendo/i.test(p.titulo)).length, 1, 'sin duplicar');
+  const sueldo = proximos.find((p) => p.titulo === 'Sueldo');
+  assert.equal(sueldo.entra, true);
+  assert.equal(sueldo.fecha, '2026-11-30');
+  // Registrado el arriendo (día 5), ya no está pendiente, pero sigue contando como fijo.
+  aplicarProgramados(d, '2026-11-05', () => 'x1');
+  assert.equal(ritmoDelMes(d, '2026-11-05').comprometido, 40000);
+  const cierre = proyeccionCierre(d, '2026-11-05');
+  assert.equal(cierre.fijosPendientes, 40000);
 });

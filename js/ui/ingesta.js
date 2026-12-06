@@ -208,7 +208,60 @@ export function crearIngestaUI(ctx, recursos) {
         'Nada por revisar',
         'Los movimientos nuevos que necesiten tu visto bueno aparecerán aquí.',
       );
-    return h('div', {}, lista.map(filaPendiente));
+    return h('div', {}, barraLote(lista), lista.map(filaPendiente));
+  }
+
+  /**
+   * Confirmar en lote lo que ya está completo. Quedan fuera, para revisarlos uno a uno, los correos
+   * de remitente no verificado, los posibles duplicados de algo registrado a mano y los que aún
+   * no tienen cuenta, tarjeta o destino.
+   */
+  function listosParaLote(lista) {
+    return lista.filter(
+      (t) =>
+        !t.remitenteNoVerificado &&
+        !t.conciliarCon &&
+        (t.accountId || t.tarjetaId) &&
+        !(t.type === 'transferencia' && !t.cuentaDestinoId) &&
+        !(['pago_tarjeta', 'avance'].includes(t.type) && !t.tarjetaId),
+    );
+  }
+
+  function barraLote(lista) {
+    const listos = listosParaLote(lista);
+    if (listos.length < 2) return null;
+    const fuera = lista.length - listos.length;
+    return h(
+      'div',
+      { class: 'barra-lote' },
+      h(
+        'button',
+        {
+          class: 'btn-accent boton-ancho',
+          id: 'confirmarLote',
+          onclick: accion(async () => {
+            const ok = await ctx.preguntar(
+              `¿Confirmar ${contar(listos.length, 'movimiento')} tal como están (monto, categoría y cuenta)?` +
+                (fuera ? ` ${contar(fuera, 'queda', 'quedan')} para revisar uno a uno.` : ''),
+            );
+            if (!ok) return;
+            const datos = ctx.datos();
+            for (const t of listos) confirmar(datos, t.id, {}, { nuevoId: () => ctx.uid('d') });
+            await ctx.guardar();
+            ctx.toast(`${contar(listos.length, 'movimiento confirmado', 'movimientos confirmados')}`);
+            ctx.renderAll();
+          }),
+        },
+        `Confirmar ${listos.length} completos`,
+      ),
+      fuera
+        ? h(
+            'p',
+            { class: 'nota' },
+            `${contar(fuera, 'necesita', 'necesitan')} revisión: remitente no verificado, posible duplicado o falta la cuenta.`,
+          )
+        : null,
+    );
   }
 
   function filaPendiente(t) {

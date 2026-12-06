@@ -14,6 +14,7 @@ import { sumarMeses, ultimoDiaMes } from './fechas.js';
 import { estadisticasMes, saldoCuenta, saldoDeuda } from './movimientos.js';
 import { saldoTarjeta, pagoMinimoEstimado } from './tarjetas.js';
 import { avancePresupuestos, saldoRecurso } from './presupuesto.js';
+import { fijosPorVenir } from './programados.js';
 
 const MESES_PROMEDIO = 3;
 const META_AHORRO_DEFECTO = 20;
@@ -185,6 +186,7 @@ export function ritmoDelMes(datos, hoy) {
   const presupuestos = datos.presupuestos || [];
   let base = null;
   let disponible = 0;
+  let comprometido = 0;
   if (presupuestos.length) {
     base = 'presupuesto';
     const avance = avancePresupuestos(presupuestos, datos.transactions, mes);
@@ -193,12 +195,21 @@ export function ritmoDelMes(datos, hoy) {
     const prom = promediosMensuales(datos.transactions, mes);
     if (prom.ingreso > 0) {
       base = 'ingreso';
+      // Lo que falta pagar de fijos (arriendo programado, suscripciones) ya está comprometido.
+      comprometido = sumar(fijosPorVenir(datos, hoy).map((f) => f.monto));
       disponible =
         Math.round(prom.ingreso * (1 - metaAhorro(datos) / 100)) -
-        estadisticasMes(datos.transactions, mes).expense;
+        estadisticasMes(datos.transactions, mes).expense -
+        comprometido;
     }
   }
-  return { base, disponible, dias, porDia: base && disponible > 0 ? Math.floor(disponible / dias) : 0 };
+  return {
+    base,
+    disponible,
+    comprometido,
+    dias,
+    porDia: base && disponible > 0 ? Math.floor(disponible / dias) : 0,
+  };
 }
 
 /**

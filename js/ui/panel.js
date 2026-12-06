@@ -32,8 +32,11 @@ import {
   alternarProgramado,
 } from '../domain/programados.js';
 
-export const VERSION_APP = '6.1.0';
-const ITERACIONES_PIN = 200000;
+export const VERSION_APP = '6.2.0';
+// PBKDF2-SHA256: 600.000 iteraciones (OWASP 2023). Los PIN creados antes de 6.2 usan 200.000 y se
+// rehacen con la cifra nueva la próxima vez que se escriben bien.
+const ITERACIONES_PIN = 600000;
+const ITERACIONES_PIN_LEGADO = 200000;
 
 /*
  * Freno a quien prueba PIN al azar: tras 5 fallos, espera de 30 s que se duplica en cada fallo
@@ -65,17 +68,17 @@ const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 's
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
 
-async function hashPin(pin, salBase64) {
+async function hashPin(pin, salBase64, iteraciones = ITERACIONES_PIN) {
   const sal = salBase64 ? deBase64(salBase64) : crypto.getRandomValues(new Uint8Array(16));
   const clave = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, [
     'deriveBits',
   ]);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: sal, iterations: ITERACIONES_PIN, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: sal, iterations: iteraciones, hash: 'SHA-256' },
     clave,
     256,
   );
-  return { hash: aBase64(bits), sal: aBase64(sal) };
+  return { hash: aBase64(bits), sal: aBase64(sal), iteraciones };
 }
 
 /** Anillo de avance (0 a 100) dibujado en SVG; el número va encima como texto normal. */
@@ -170,6 +173,15 @@ export function crearPanelUI(ctx, ingesta) {
                         ? `Ya usaste todos tus presupuestos (${formatear(-ritmo.disponible)} de más). Lo que gastes ahora sale del ahorro.`
                         : `Ya gastaste ${formatear(-ritmo.disponible)} más de lo que permite ahorrar el ${meta} % este mes.`,
                   ),
+                  ritmo.comprometido > 0
+                    ? h(
+                        'p',
+                        { class: 'nota', id: 'notaComprometido' },
+                        'Ya descuenta ',
+                        monto(ritmo.comprometido),
+                        ' de cobros fijos que faltan este mes (arriendo, suscripciones).',
+                      )
+                    : null,
                   h(
                     'div',
                     {
@@ -722,8 +734,8 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const guardarPin = accion(async () => {
       if (!/^\d{4,8}$/.test(pin.value)) throw new Error('El PIN debe tener de 4 a 8 dígitos');
-      const { hash, sal } = await hashPin(pin.value);
-      Object.assign(datos.settings, { pinHash: hash, pinSal: sal });
+      const { hash, sal, iteraciones } = await hashPin(pin.value);
+      Object.assign(datos.settings, { pinHash: hash, pinSal: sal, pinIteraciones: iteraciones });
       await ctx.guardar();
       ctx.toast('PIN activado');
       ctx.renderAll();
@@ -737,6 +749,7 @@ export function crearPanelUI(ctx, ingesta) {
         return;
       delete datos.settings.pinHash;
       delete datos.settings.pinSal;
+      delete datos.settings.pinIteraciones;
       delete datos.settings.biometria;
       await ctx.guardar();
       ctx.renderAll();
@@ -988,8 +1001,20 @@ export function crearPanelUI(ctx, ingesta) {
           entrada.value = '';
           return;
         }
-        const { hash } = await hashPin(entrada.value, pinSal);
-        if (hash === pinHash) return abrir();
+        const iteraciones = ctx.datos().settings.pinIteraciones ?? ITERACIONES_PIN_LEGADO;
+        const { hash } = await hashPin(entrada.value, pinSal, iteraciones);
+        if (hash === pinHash) {
+          if (iteraciones < ITERACIONES_PIN) {
+            const nuevo = await hashPin(entrada.value);
+            Object.assign(ctx.datos().settings, {
+              pinHash: nuevo.hash,
+              pinSal: nuevo.sal,
+              pinIteraciones: nuevo.iteraciones,
+            });
+            await ctx.guardar().catch(() => {});
+          }
+          return abrir();
+        }
         const fallos = freno.fallos + 1;
         const espera = esperaPin(fallos);
         guardarFallosPin({ fallos, hasta: espera ? Date.now() + espera : 0 });
