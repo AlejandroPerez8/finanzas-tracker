@@ -18,6 +18,15 @@
 - GitHub Actions al día (Node 24, acciones fijadas por SHA, permisos de solo lectura, Dependabot
   para acciones y npm). `npm audit` sin vulnerabilidades.
 
+### Lo que no llega por correo
+- **Programados** (Más > Programados): arriendo, débitos automáticos, suscripciones en la tarjeta o
+  el sueldo. Se registran solos cuando llega su día (al abrir la app); si el banco también envía
+  el correo, se une con el programado y no se cuenta doble. Se pueden pausar (al reanudar no se
+  cobran los meses en pausa) y los recurrentes detectados tienen un botón "Programar".
+- **Ajustar saldo** (Ahorro > abrir una cuenta): escribes el saldo que muestra el banco y la
+  diferencia queda como **Intereses** (a favor) o **Cobros bancarios** (4x1000, cuota de manejo).
+  Nueva categoría de ingreso "Intereses".
+
 ### Ingesta
 - **Aviso si el script de Gmail deja de correr**: el script guarda la hora de su última pasada y
   la app, si lleva más de una hora sin latido (permiso de Google vencido, activador borrado), lo
@@ -45,10 +54,11 @@
   "1 movimiento por revisar", "4 indicadores".
 
 ### Interno
+- Prueba que exige que todo módulo esté en la caché offline del service worker.
 - Copias e instalación salen de `js/app.js` a `js/ui/copias.js` y `js/ui/instalar.js` (sin
   `innerHTML`).
 - El script escribe los correos nuevos en lote (una lectura y una escritura de la hoja por pasada).
-- Las pruebas de humo (14 flujos en Chrome, ahora con copia cifrada grande, Face ID simulado, freno del PIN, bloqueo al volver y antimarcos)
+- Las pruebas de humo (15 flujos en Chrome, ahora con programados y ajuste de saldo, ahora con copia cifrada grande, Face ID simulado, freno del PIN, bloqueo al volver y antimarcos)
   corren también en GitHub Actions.
 
 ## 6.0.1

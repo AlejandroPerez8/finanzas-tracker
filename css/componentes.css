@@ -1729,3 +1729,19 @@ body.discreto
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* Ajuste al saldo real, dentro de cada cuenta (Ahorro). */
+.ajuste-saldo {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.ajuste-saldo .aj-btn {
+  justify-self: start;
+}
+.programado .fila-acciones {
+  margin-top: 6px;
+}

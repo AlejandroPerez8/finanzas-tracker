@@ -612,6 +612,65 @@ prueba('dentro de un iframe de otro sitio la app no se muestra (antimarcos)', as
   await contexto.close();
 });
 
+prueba('programado sin correo se registra solo una vez y el ajuste de saldo trae los intereses', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Ahorros');
+  await p.fill('#accBalance', '2000000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+
+  // Programado con el día de hoy (Bogotá): se registra al guardarlo.
+  const diaHoy = Number(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', day: 'numeric' }).format(new Date()),
+  );
+  await tab(p, 'Más');
+  const form = p.locator('#formProgramado');
+  await form.locator('summary').click();
+  await form.getByLabel('Nombre').fill('Arriendo');
+  await form.getByLabel('Monto').fill('1200000');
+  await form.getByLabel('Categoría').fill('Vivienda');
+  await form.getByLabel('Día del mes').fill(String(diaHoy));
+  await form.getByRole('button', { name: 'Guardar programado' }).click();
+  await p.locator('#listaProgramados .programado', { hasText: 'Arriendo' }).waitFor();
+  const programados = (d) => d.transactions.filter((t) => t.programadoId);
+  let d = await datos(p);
+  assert.equal(programados(d).length, 1, 'se registró hoy');
+  assert.equal(programados(d)[0].amount, 1200000);
+  await p.reload();
+  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  d = await datos(p);
+  assert.equal(programados(d).length, 1, 'recargar no lo duplica');
+
+  // Pausar y quitar.
+  await tab(p, 'Más');
+  const fila = p.locator('#listaProgramados .programado', { hasText: 'Arriendo' });
+  await fila.getByRole('button', { name: 'Pausar' }).click();
+  await fila.getByText('En pausa').waitFor();
+
+  // Ajuste de saldo: el banco muestra 1234 pesos más (intereses).
+  await tab(p, 'Ahorro');
+  const cuenta = p.locator('#accountsList .acc-row').first();
+  await cuenta.evaluate((d) => (d.open = true));
+  await cuenta.locator('.aj-real').fill(String(2000000 - 1200000 + 1234));
+  await cuenta.locator('.aj-btn').click();
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => document.body.textContent.includes('Saldo ajustado'));
+  d = await datos(p);
+  const ajuste = d.transactions.find((t) => t.origen === 'ajuste');
+  assert.equal(ajuste.type, 'income');
+  assert.equal(ajuste.amount, 1234);
+  assert.equal(ajuste.category, 'Intereses');
+  await cuenta.evaluate((d) => (d.open = true));
+  await cuenta.locator('.aj-real').fill(String(2000000 - 1200000 + 1234));
+  await cuenta.locator('.aj-btn').click();
+  await p.waitForFunction(() => document.body.textContent.includes('ya coincide'));
+  await contexto.close();
+});
+
 async function sembrar(p, json) {
   await p.evaluate(
     (valor) =>

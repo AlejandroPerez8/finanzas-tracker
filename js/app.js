@@ -16,6 +16,7 @@ import { aprender } from './services/categorizacion.js';
 import { registrarDiferida } from './services/ingesta.js';
 import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
 import { metaAhorro } from './domain/salud.js';
+import { ajusteDeSaldo } from './domain/programados.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
@@ -479,6 +480,11 @@ import { iconoHtml } from './ui/iconos.js';
           </summary>
           <div class="fila-cuerpo">
             <div class="fila-detalle">${digitos ? escapeAttr(digitos) : 'Sin dígitos registrados: agrégalos para que los correos del banco se asocien solos.'}</div>
+            <div class="ajuste-saldo">
+              <label class="campo"><span class="campo-etiqueta">Saldo que muestra el banco</span><input type="number" inputmode="numeric" step="1" class="aj-real" placeholder="${escapeAttr(String(bal))}"></label>
+              <button class="btn-mini aj-btn">Ajustar saldo</button>
+              <p class="nota">Lo que no llega por correo (intereses, 4x1000, cuota de manejo) queda como un movimiento por la diferencia.</p>
+            </div>
             <div class="fila-acciones">
               <button class="btn-mini acc-edit-btn">${iconoHtml('editar')}Editar</button>
               <button class="btn-mini peligro acc-del-btn">${iconoHtml('eliminar')}Eliminar</button>
@@ -489,6 +495,21 @@ import { iconoHtml } from './ui/iconos.js';
       listEl.querySelectorAll('.acc-edit-btn').forEach(btn=>{
         btn.addEventListener('click', ()=>{
           openEditModal('account', btn.closest('.acc-row').dataset.acc);
+        });
+      });
+      listEl.querySelectorAll('.aj-btn').forEach(btn=>{
+        btn.addEventListener('click', async ()=>{
+          const fila = btn.closest('.acc-row');
+          const acc = data.accounts.find(a=>a.id===fila.dataset.acc);
+          let mov;
+          try{
+            mov = ajusteDeSaldo({ cuenta: acc, saldoReal: fila.querySelector('.aj-real').value, transacciones: data.transactions, fecha: hoyKey(), id: uid('t') });
+          }catch(err){ showToast(err.message); return; }
+          if(!mov){ showToast('El saldo ya coincide con el del banco'); return; }
+          const como = mov.type==='income' ? `un ingreso de ${formatCOP(mov.amount)} en "${mov.category}"` : `un gasto de ${formatCOP(mov.amount)} en "${mov.category}"`;
+          if(!await askConfirm(`Se registrará ${como} para que ${acc.name} quede igual al banco. Si fue otra cosa, cambia la categoría después en Movs.`)) return;
+          data.transactions.push(mov);
+          await saveData(); showToast('Saldo ajustado'); renderAll();
         });
       });
       listEl.querySelectorAll('.acc-del-btn').forEach(btn=>{

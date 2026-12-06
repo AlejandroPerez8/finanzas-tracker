@@ -1,6 +1,9 @@
 /** Une las pantallas nuevas con la app: navegación, recursos, versión nueva y entrada rápida. */
 
 import { h, montar, snackbar } from './dom.js';
+import { aplicarProgramados } from '../domain/programados.js';
+import { diaBogota } from '../domain/fechas.js';
+import { formatear } from '../domain/money.js';
 import { icono } from './iconos.js';
 import { crearIngestaUI } from './ingesta.js';
 import { crearTarjetasUI } from './tarjetas.js';
@@ -211,7 +214,12 @@ export async function iniciarInterfaz(interfaz, ctx) {
   copias.iniciar();
   instalar.iniciar();
   await panel.exigirPin();
-  bloquearAlVolver(panel);
+  bloquearAlVolver(panel, () => registrarProgramados(ctx));
+  // Después del PIN: el aviso nombra el cobro y no debe verse con la app bloqueada.
+  await registrarProgramados(ctx);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registrarProgramados(ctx);
+  });
   registrarServiceWorker();
   ingesta.iniciar();
 }
@@ -221,14 +229,34 @@ export async function iniciarInterfaz(interfaz, ctx) {
  * la ve abierta sin PIN. Tras 2 minutos fuera, se vuelve a pedir el PIN (o Face ID).
  */
 export const BLOQUEO_FONDO_MS = 2 * 60_000;
-function bloquearAlVolver(panel) {
+function bloquearAlVolver(panel, alAbrir) {
   let oculto = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       oculto = Date.now();
       return;
     }
-    if (oculto !== null && Date.now() - oculto >= BLOQUEO_FONDO_MS) panel.exigirPin();
+    if (oculto !== null && Date.now() - oculto >= BLOQUEO_FONDO_MS) panel.exigirPin().then(alAbrir);
     oculto = null;
   });
+}
+
+/** Registra los programados cuyo día ya llegó (al abrir y al volver a la app). */
+async function registrarProgramados(ctx) {
+  if (!document.getElementById('overlayPin').hidden) return;
+  const datos = ctx.datos();
+  const creados = aplicarProgramados(datos, diaBogota(), () => ctx.uid('t'));
+  if (!creados.length) return;
+  try {
+    await ctx.guardar();
+  } catch (err) {
+    ctx.toast(err.message);
+    return;
+  }
+  ctx.toast(
+    creados.length === 1
+      ? `Se registró solo: ${creados[0].comercio}${datos.settings.discreto ? '' : ` (${formatear(creados[0].amount)})`}`
+      : `Se registraron ${creados.length} movimientos programados`,
+  );
+  ctx.renderAll();
 }

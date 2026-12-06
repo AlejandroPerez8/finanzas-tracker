@@ -2,7 +2,7 @@
 
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes, textoDias, contar } from '../domain/fechas.js';
+import { diaBogota, ultimoDiaMes, textoDias, contar, diasEntre } from '../domain/fechas.js';
 import {
   patrimonio,
   avancePresupuestos,
@@ -24,7 +24,13 @@ import {
 } from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
 import { avisoCaptura } from '../services/sync.js';
-import { CATEGORIAS_GASTO } from '../domain/categorias.js';
+import { CATEGORIAS_GASTO, normalizarComercio } from '../domain/categorias.js';
+import {
+  crearProgramado,
+  proximoProgramado,
+  aplicarProgramados,
+  alternarProgramado,
+} from '../domain/programados.js';
 
 export const VERSION_APP = '6.1.0';
 const ITERACIONES_PIN = 200000;
@@ -416,6 +422,7 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const clase = { ok: 'verde', alerta: 'ambar', excedido: 'rojo' };
     const texto = { ok: '', alerta: 'Llegaste al 80 %. ', excedido: 'Superaste el límite. ' };
+    const prog = seccionProgramados(datos);
     montar(
       'vistaPresupuesto',
       encabezado('Presupuesto', 'mes actual'),
@@ -497,6 +504,17 @@ export function crearPanelUI(ctx, ingesta) {
                   {},
                   h('b', {}, r.comercio),
                   h('div', { class: 'nota' }, `Hacia el día ${r.dia} · ${formatear(r.costoAnual)} al año`),
+                  prog.yaProgramado(r.comercio)
+                    ? h('div', { class: 'nota' }, 'Programado')
+                    : h(
+                        'button',
+                        {
+                          class: 'btn-mini',
+                          'aria-label': `Programar ${r.comercio}`,
+                          onclick: () => prog.prellenar(r),
+                        },
+                        'Programar',
+                      ),
                 ),
                 monto(r.monto),
               ),
@@ -510,7 +528,177 @@ export function crearPanelUI(ctx, ingesta) {
             )
           : null,
       ),
+      prog.nodos,
     );
+  }
+
+  /**
+   * Programados: cobros o ingresos que no avisan por correo (arriendo, débitos automáticos,
+   * suscripciones en tarjeta). Se registran solos cuando llega su día.
+   */
+  function seccionProgramados(datos) {
+    datos.programados ??= [];
+    const dia = hoy();
+    const medios = [
+      ...datos.accounts.map((a) => [`a:${a.id}`, a.name]),
+      ...datos.tarjetas
+        .filter((t) => t.estado !== 'cerrada')
+        .map((t) => [`t:${t.id}`, `Tarjeta ${t.alias || `*${t.ultimos4 ?? ''}`}`]),
+    ];
+    const nombre = h('input', { type: 'text', placeholder: 'Arriendo, Netflix, sueldo…', maxlength: '60' });
+    const tipo = selector(
+      [
+        ['expense', 'Gasto'],
+        ['income', 'Ingreso'],
+      ],
+      'expense',
+    );
+    const valor = entradaMonto({ placeholder: 'Monto' });
+    const categoria = h('input', { type: 'text', list: 'expenseCategoryList', placeholder: 'Categoría' });
+    tipo.addEventListener('change', () => {
+      categoria.setAttribute('list', tipo.value === 'income' ? 'incomeCategoryList' : 'expenseCategoryList');
+    });
+    const medio = selector(medios, medios[0]?.[0] ?? '');
+    const diaMes = h('input', {
+      type: 'number',
+      inputmode: 'numeric',
+      min: '1',
+      max: '31',
+      placeholder: '1 a 31',
+    });
+    const formulario = h(
+      'details',
+      { class: 'detalle', id: 'formProgramado' },
+      h('summary', {}, 'Agregar programado'),
+      h(
+        'div',
+        { class: 'formulario' },
+        campo('Nombre', nombre),
+        campo('Tipo', tipo),
+        campo('Monto', valor),
+        campo('Categoría', categoria),
+        campo('Cuenta o tarjeta', medio),
+        campo('Día del mes', diaMes),
+        h(
+          'p',
+          { class: 'nota' },
+          'Se registra solo ese día. Si el banco también envía el correo, se une con este y no se cuenta doble.',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn-accent',
+            onclick: accion(async () => {
+              if (!medios.length) throw new Error('Primero agrega una cuenta en Ahorro');
+              const [clase, id] = medio.value.split(':');
+              const nuevo = crearProgramado({
+                id: ctx.uid('pr'),
+                nombre: nombre.value,
+                tipo: tipo.value,
+                monto: valor.value,
+                categoria: categoria.value,
+                accountId: clase === 'a' ? id : null,
+                tarjetaId: clase === 't' ? id : null,
+                dia: diaMes.value,
+                hoy: dia,
+              });
+              datos.programados.push(nuevo);
+              const creados = aplicarProgramados(datos, dia, () => ctx.uid('t'));
+              await ctx.guardar();
+              ctx.toast(
+                creados.length
+                  ? `${nuevo.nombre}: registrado hoy`
+                  : `${nuevo.nombre}: se registrará el ${proximoProgramado(nuevo, dia)}`,
+              );
+              ctx.renderAll();
+            }),
+          },
+          'Guardar programado',
+        ),
+      ),
+    );
+    const prellenar = (r) => {
+      nombre.value = r.comercio;
+      tipo.value = 'expense';
+      valor.value = String(r.monto);
+      diaMes.value = String(r.dia);
+      formulario.open = true;
+      formulario.scrollIntoView({ block: 'center' });
+      nombre.focus();
+    };
+    const yaProgramado = (comercio) =>
+      datos.programados.some((p) => normalizarComercio(p.nombre) === normalizarComercio(comercio));
+    const nombreMedio = (p) => {
+      const m = medios.find(([v]) => v === (p.tarjetaId ? `t:${p.tarjetaId}` : `a:${p.accountId}`));
+      return m ? m[1] : 'cuenta eliminada';
+    };
+    const nodos = [
+      encabezado('Programados', 'sin correo'),
+      h(
+        'div',
+        { class: 'card', id: 'listaProgramados' },
+        datos.programados.length
+          ? datos.programados.map((p) => {
+              const proximo = proximoProgramado(p, dia);
+              return h(
+                'div',
+                { class: 'fila-simple programado' },
+                h(
+                  'div',
+                  {},
+                  h('b', {}, p.nombre),
+                  h(
+                    'div',
+                    { class: 'nota' },
+                    `${p.tipo === 'income' ? 'Ingreso' : 'Gasto'} · día ${p.dia} · ${nombreMedio(p)}`,
+                  ),
+                  h(
+                    'div',
+                    { class: 'nota' },
+                    proximo ? `Próximo: ${proximo} (${textoDias(diasEntre(dia, proximo))})` : 'En pausa',
+                  ),
+                  h(
+                    'div',
+                    { class: 'fila-acciones' },
+                    h(
+                      'button',
+                      {
+                        class: 'btn-mini',
+                        onclick: accion(async () => {
+                          alternarProgramado(p, dia);
+                          await ctx.guardar();
+                          ctx.renderAll();
+                        }),
+                      },
+                      p.activo ? 'Pausar' : 'Reanudar',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'btn-mini peligro',
+                        onclick: accion(async () => {
+                          if (!(await ctx.preguntar(`¿Quitar "${p.nombre}"? Lo ya registrado se conserva.`)))
+                            return;
+                          datos.programados = datos.programados.filter((x) => x.id !== p.id);
+                          await ctx.guardar();
+                          ctx.renderAll();
+                        }),
+                      },
+                      'Quitar',
+                    ),
+                  ),
+                ),
+                h('span', { class: 'monto' }, formatear(p.tipo === 'income' ? p.monto : -p.monto)),
+              );
+            })
+          : vacio(
+              'Nada programado',
+              'Para lo que no avisa por correo: arriendo, débitos automáticos, suscripciones en la tarjeta o tu sueldo.',
+            ),
+        formulario,
+      ),
+    ];
+    return { nodos, prellenar, yaProgramado };
   }
 
   function renderAjustes() {
