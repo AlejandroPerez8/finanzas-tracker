@@ -2,7 +2,7 @@
 
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
-import { diaBogota, ultimoDiaMes } from '../domain/fechas.js';
+import { diaBogota, ultimoDiaMes, textoDias, contar, diasEntre } from '../domain/fechas.js';
 import {
   patrimonio,
   avancePresupuestos,
@@ -15,19 +15,58 @@ import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js'
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
 import { tamanoDatos } from '../db.js';
+import { aBase64, deBase64 } from '../services/backup.js';
+import {
+  biometriaDisponible,
+  activarBiometria,
+  desbloquearConBiometria,
+  nombreBiometria,
+} from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
-import { CATEGORIAS_GASTO } from '../domain/categorias.js';
+import { avisoCaptura } from '../services/sync.js';
+import { CATEGORIAS_GASTO, normalizarComercio } from '../domain/categorias.js';
+import {
+  crearProgramado,
+  proximoProgramado,
+  aplicarProgramados,
+  alternarProgramado,
+} from '../domain/programados.js';
 
-export const VERSION_APP = '6.0.1';
+export const VERSION_APP = '6.1.0';
 const ITERACIONES_PIN = 200000;
+
+/*
+ * Freno a quien prueba PIN al azar: tras 5 fallos, espera de 30 s que se duplica en cada fallo
+ * (tope 15 min). Vive en localStorage para que recargar la página no la borre.
+ */
+const LLAVE_FALLOS_PIN = 'finanzas-pin-fallos';
+const FALLOS_LIBRES = 5;
+export function esperaPin(fallos) {
+  if (fallos < FALLOS_LIBRES) return 0;
+  return Math.min(30_000 * 2 ** (fallos - FALLOS_LIBRES), 15 * 60_000);
+}
+function leerFallosPin() {
+  try {
+    const r = JSON.parse(localStorage.getItem(LLAVE_FALLOS_PIN) || '{}');
+    return { fallos: Number(r.fallos) || 0, hasta: Number(r.hasta) || 0 };
+  } catch {
+    return { fallos: 0, hasta: 0 };
+  }
+}
+function guardarFallosPin(r) {
+  try {
+    if (r) localStorage.setItem(LLAVE_FALLOS_PIN, JSON.stringify(r));
+    else localStorage.removeItem(LLAVE_FALLOS_PIN);
+  } catch {
+    // Sin localStorage el freno dura lo que dure la pestaña.
+  }
+}
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
 
 async function hashPin(pin, salBase64) {
-  const sal = salBase64
-    ? Uint8Array.from(atob(salBase64), (c) => c.charCodeAt(0))
-    : crypto.getRandomValues(new Uint8Array(16));
+  const sal = salBase64 ? deBase64(salBase64) : crypto.getRandomValues(new Uint8Array(16));
   const clave = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, [
     'deriveBits',
   ]);
@@ -36,17 +75,7 @@ async function hashPin(pin, salBase64) {
     clave,
     256,
   );
-  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
-  return { hash: b64(bits), sal: b64(sal) };
-}
-
-/** "en 3 días", "mañana", "hoy", "hace 2 días". */
-function textoDias(dias) {
-  if (dias == null) return 'este mes';
-  if (dias === 0) return 'hoy';
-  if (dias === 1) return 'mañana';
-  if (dias === -1) return 'ayer';
-  return dias > 0 ? `en ${dias} días` : `hace ${-dias} días`;
+  return { hash: aBase64(bits), sal: aBase64(sal) };
 }
 
 /** Anillo de avance (0 a 100) dibujado en SVG; el número va encima como texto normal. */
@@ -92,6 +121,12 @@ function chispa(valores) {
 export function crearPanelUI(ctx, ingesta) {
   const accion = (fn) => seguro(fn, ctx.toast);
   const hoy = () => diaBogota();
+  const BIO = nombreBiometria();
+  let hayBiometria = false;
+  biometriaDisponible().then((si) => {
+    hayBiometria = si;
+    if (si) renderAjustes();
+  });
 
   /** Lo que importa hoy: cuánto puedes gastar, avisos y qué pagos vienen. */
   function renderHoy() {
@@ -111,11 +146,12 @@ export function crearPanelUI(ctx, ingesta) {
       )
       .filter((a) => a.nivel !== 'info');
     const porRevisar = ingesta.contarPendientes();
+    const scriptCaido = avisoCaptura(datos.settings);
     const compromisos = proximosCompromisos(datos, dia, 30).slice(0, 6);
     const avanceMes = Math.round((Number(dia.slice(8, 10)) / ultimoDiaMes(mes)) * 100);
 
     const tarjetaHoy =
-      ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar
+      ritmo.base || efectivo.sinRastrear > 0 || urgentes.length || porRevisar || scriptCaido
         ? h(
             'div',
             { class: 'card' },
@@ -129,7 +165,7 @@ export function crearPanelUI(ctx, ingesta) {
                     'p',
                     { class: 'nota' },
                     ritmo.disponible > 0
-                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${ritmo.dias} día(s).`
+                      ? `Te quedan ${formatear(ritmo.disponible)} ${ritmo.base === 'presupuesto' ? 'de tus presupuestos' : `para cerrar el mes ahorrando el ${meta} %`} y ${contar(ritmo.dias, 'día')}.`
                       : ritmo.base === 'presupuesto'
                         ? `Ya usaste todos tus presupuestos (${formatear(-ritmo.disponible)} de más). Lo que gastes ahora sale del ahorro.`
                         : `Ya gastaste ${formatear(-ritmo.disponible)} más de lo que permite ahorrar el ${meta} % este mes.`,
@@ -156,6 +192,9 @@ export function crearPanelUI(ctx, ingesta) {
                     `${formatear(efectivo.sinRastrear)} sin rastrear: mientras no los anotes, tu tasa de ahorro se ve mejor de lo que es.`,
                 )
               : null,
+            scriptCaido
+              ? h('div', { class: 'chip chip-urgente', id: 'avisoScriptCaido' }, scriptCaido)
+              : null,
             urgentes.map((a) =>
               h('div', { class: `chip ${a.nivel === 'urgente' ? 'chip-urgente' : 'chip-aviso'}` }, a.mensaje),
             ),
@@ -166,7 +205,7 @@ export function crearPanelUI(ctx, ingesta) {
                     class: 'btn-ghost boton-ancho margen-arriba-chico',
                     onclick: () => document.dispatchEvent(new CustomEvent('ir-a', { detail: 'movimientos' })),
                   },
-                  `${porRevisar} movimiento(s) por revisar`,
+                  `${contar(porRevisar, 'movimiento')} por revisar`,
                 )
               : null,
           )
@@ -274,7 +313,7 @@ export function crearPanelUI(ctx, ingesta) {
                 h(
                   'span',
                   { class: 'nota' },
-                  `Puntaje de 0 a 100 con ${nota.evaluados} indicador(es). Abajo, qué mueve cada uno.`,
+                  `Puntaje de 0 a 100 con ${nota.evaluados} ${nota.evaluados === 1 ? 'indicador' : 'indicadores'}. Abajo, qué mueve cada uno.`,
                 ),
               ),
             )
@@ -383,6 +422,7 @@ export function crearPanelUI(ctx, ingesta) {
     });
     const clase = { ok: 'verde', alerta: 'ambar', excedido: 'rojo' };
     const texto = { ok: '', alerta: 'Llegaste al 80 %. ', excedido: 'Superaste el límite. ' };
+    const prog = seccionProgramados(datos);
     montar(
       'vistaPresupuesto',
       encabezado('Presupuesto', 'mes actual'),
@@ -464,6 +504,17 @@ export function crearPanelUI(ctx, ingesta) {
                   {},
                   h('b', {}, r.comercio),
                   h('div', { class: 'nota' }, `Hacia el día ${r.dia} · ${formatear(r.costoAnual)} al año`),
+                  prog.yaProgramado(r.comercio)
+                    ? h('div', { class: 'nota' }, 'Programado')
+                    : h(
+                        'button',
+                        {
+                          class: 'btn-mini',
+                          'aria-label': `Programar ${r.comercio}`,
+                          onclick: () => prog.prellenar(r),
+                        },
+                        'Programar',
+                      ),
                 ),
                 monto(r.monto),
               ),
@@ -477,13 +528,184 @@ export function crearPanelUI(ctx, ingesta) {
             )
           : null,
       ),
+      prog.nodos,
     );
+  }
+
+  /**
+   * Programados: cobros o ingresos que no avisan por correo (arriendo, débitos automáticos,
+   * suscripciones en tarjeta). Se registran solos cuando llega su día.
+   */
+  function seccionProgramados(datos) {
+    datos.programados ??= [];
+    const dia = hoy();
+    const medios = [
+      ...datos.accounts.map((a) => [`a:${a.id}`, a.name]),
+      ...datos.tarjetas
+        .filter((t) => t.estado !== 'cerrada')
+        .map((t) => [`t:${t.id}`, `Tarjeta ${t.alias || `*${t.ultimos4 ?? ''}`}`]),
+    ];
+    const nombre = h('input', { type: 'text', placeholder: 'Arriendo, Netflix, sueldo…', maxlength: '60' });
+    const tipo = selector(
+      [
+        ['expense', 'Gasto'],
+        ['income', 'Ingreso'],
+      ],
+      'expense',
+    );
+    const valor = entradaMonto({ placeholder: 'Monto' });
+    const categoria = h('input', { type: 'text', list: 'expenseCategoryList', placeholder: 'Categoría' });
+    tipo.addEventListener('change', () => {
+      categoria.setAttribute('list', tipo.value === 'income' ? 'incomeCategoryList' : 'expenseCategoryList');
+    });
+    const medio = selector(medios, medios[0]?.[0] ?? '');
+    const diaMes = h('input', {
+      type: 'number',
+      inputmode: 'numeric',
+      min: '1',
+      max: '31',
+      placeholder: '1 a 31',
+    });
+    const formulario = h(
+      'details',
+      { class: 'detalle', id: 'formProgramado' },
+      h('summary', {}, 'Agregar programado'),
+      h(
+        'div',
+        { class: 'formulario' },
+        campo('Nombre', nombre),
+        campo('Tipo', tipo),
+        campo('Monto', valor),
+        campo('Categoría', categoria),
+        campo('Cuenta o tarjeta', medio),
+        campo('Día del mes', diaMes),
+        h(
+          'p',
+          { class: 'nota' },
+          'Se registra solo ese día. Si el banco también envía el correo, se une con este y no se cuenta doble.',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn-accent',
+            onclick: accion(async () => {
+              if (!medios.length) throw new Error('Primero agrega una cuenta en Ahorro');
+              const [clase, id] = medio.value.split(':');
+              const nuevo = crearProgramado({
+                id: ctx.uid('pr'),
+                nombre: nombre.value,
+                tipo: tipo.value,
+                monto: valor.value,
+                categoria: categoria.value,
+                accountId: clase === 'a' ? id : null,
+                tarjetaId: clase === 't' ? id : null,
+                dia: diaMes.value,
+                hoy: dia,
+              });
+              datos.programados.push(nuevo);
+              const creados = aplicarProgramados(datos, dia, () => ctx.uid('t'));
+              await ctx.guardar();
+              ctx.toast(
+                creados.length
+                  ? `${nuevo.nombre}: registrado hoy`
+                  : `${nuevo.nombre}: se registrará el ${proximoProgramado(nuevo, dia)}`,
+              );
+              ctx.renderAll();
+            }),
+          },
+          'Guardar programado',
+        ),
+      ),
+    );
+    const prellenar = (r) => {
+      nombre.value = r.comercio;
+      tipo.value = 'expense';
+      valor.value = String(r.monto);
+      diaMes.value = String(r.dia);
+      formulario.open = true;
+      formulario.scrollIntoView({ block: 'center' });
+      nombre.focus();
+    };
+    const yaProgramado = (comercio) =>
+      datos.programados.some((p) => normalizarComercio(p.nombre) === normalizarComercio(comercio));
+    const nombreMedio = (p) => {
+      const m = medios.find(([v]) => v === (p.tarjetaId ? `t:${p.tarjetaId}` : `a:${p.accountId}`));
+      return m ? m[1] : 'cuenta eliminada';
+    };
+    const nodos = [
+      encabezado('Programados', 'sin correo'),
+      h(
+        'div',
+        { class: 'card', id: 'listaProgramados' },
+        datos.programados.length
+          ? datos.programados.map((p) => {
+              const proximo = proximoProgramado(p, dia);
+              return h(
+                'div',
+                { class: 'fila-simple programado' },
+                h(
+                  'div',
+                  {},
+                  h('b', {}, p.nombre),
+                  h(
+                    'div',
+                    { class: 'nota' },
+                    `${p.tipo === 'income' ? 'Ingreso' : 'Gasto'} · día ${p.dia} · ${nombreMedio(p)}`,
+                  ),
+                  h(
+                    'div',
+                    { class: 'nota' },
+                    proximo ? `Próximo: ${proximo} (${textoDias(diasEntre(dia, proximo))})` : 'En pausa',
+                  ),
+                  h(
+                    'div',
+                    { class: 'fila-acciones' },
+                    h(
+                      'button',
+                      {
+                        class: 'btn-mini',
+                        onclick: accion(async () => {
+                          alternarProgramado(p, dia);
+                          await ctx.guardar();
+                          ctx.renderAll();
+                        }),
+                      },
+                      p.activo ? 'Pausar' : 'Reanudar',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'btn-mini peligro',
+                        onclick: accion(async () => {
+                          if (!(await ctx.preguntar(`¿Quitar "${p.nombre}"? Lo ya registrado se conserva.`)))
+                            return;
+                          datos.programados = datos.programados.filter((x) => x.id !== p.id);
+                          await ctx.guardar();
+                          ctx.renderAll();
+                        }),
+                      },
+                      'Quitar',
+                    ),
+                  ),
+                ),
+                h('span', { class: 'monto' }, formatear(p.tipo === 'income' ? p.monto : -p.monto)),
+              );
+            })
+          : vacio(
+              'Nada programado',
+              'Para lo que no avisa por correo: arriendo, débitos automáticos, suscripciones en la tarjeta o tu sueldo.',
+            ),
+        formulario,
+      ),
+    ];
+    return { nodos, prellenar, yaProgramado };
   }
 
   function renderAjustes() {
     const datos = ctx.datos();
     const discreto = h('input', {
       type: 'checkbox',
+      role: 'switch',
       checked: !!datos.settings.discreto,
       onchange: accion(async (e) => {
         datos.settings.discreto = e.target.checked;
@@ -507,12 +729,45 @@ export function crearPanelUI(ctx, ingesta) {
       ctx.renderAll();
     });
     const quitarPin = accion(async () => {
-      if (!(await ctx.preguntar('¿Quitar el PIN?'))) return;
+      if (
+        !(await ctx.preguntar(
+          datos.settings.biometria ? `¿Quitar el PIN? También se apagará ${BIO}.` : '¿Quitar el PIN?',
+        ))
+      )
+        return;
       delete datos.settings.pinHash;
       delete datos.settings.pinSal;
+      delete datos.settings.biometria;
       await ctx.guardar();
       ctx.renderAll();
     });
+    const activarBio = accion(async () => {
+      try {
+        datos.settings.biometria = await activarBiometria();
+      } catch (err) {
+        if (err?.name === 'NotAllowedError') throw new Error(`Se canceló la activación de ${BIO}`);
+        throw new Error(`No se pudo activar ${BIO}: ${err.message}`);
+      }
+      await ctx.guardar();
+      ctx.toast(`${BIO} activado: la próxima vez entras con ${BIO}`);
+      ctx.renderAll();
+    });
+    const quitarBio = accion(async () => {
+      delete datos.settings.biometria;
+      await ctx.guardar();
+      ctx.toast(`${BIO} desactivado; se sigue pidiendo el PIN`);
+      ctx.renderAll();
+    });
+    // Face ID va sobre el PIN: si falla o cambias de celular, el PIN sigue abriendo la app.
+    const filaBiometria = !datos.settings.pinHash
+      ? hayBiometria
+        ? h('p', { class: 'nota' }, `Activa primero un PIN para poder entrar con ${BIO}.`)
+        : null
+      : datos.settings.biometria
+        ? h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`)
+        : hayBiometria
+          ? h('button', { class: 'btn-accent', onclick: activarBio }, `Entrar con ${BIO}`)
+          : null;
     const exportarCsv = accion(async () => {
       const archivos = archivosCsv(tablasPowerBi(datos, hoy()));
       for (const [nombre, contenido] of Object.entries(archivos))
@@ -606,10 +861,13 @@ export function crearPanelUI(ctx, ingesta) {
               campo('PIN de bloqueo', pin),
               h('button', { class: 'btn-ghost', onclick: guardarPin }, 'Activar PIN'),
             ),
+        filaBiometria,
         h(
           'p',
           { class: 'nota' },
-          'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
+          datos.settings.biometria
+            ? `El PIN y ${BIO} evitan miradas casuales; no cifran los datos. Para protegerlos, usa también el bloqueo del celular.`
+            : 'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
         ),
         campo('Guía inicial', uso),
       ),
@@ -633,6 +891,10 @@ export function crearPanelUI(ctx, ingesta) {
           h('dd', {}, String(datos.schemaVersion ?? VERSION_ACTUAL)),
           h('dt', {}, 'Última sincronización'),
           h('dd', {}, datos.settings.sync?.ultima ?? 'nunca'),
+          h('dt', {}, 'Almacenamiento'),
+          h('dd', {}, ctx.estadoAlmacenamiento?.() ?? 'desconocido'),
+          h('dt', {}, 'Última copia'),
+          h('dd', {}, datos.settings.ultimaCopia ? datos.settings.ultimaCopia.slice(0, 10) : 'nunca'),
           h('dt', {}, 'Tamaño de la base'),
           h('dd', {}, `${Math.ceil(tamanoDatos(datos) / 1024)} KB`),
           h('dt', {}, 'Movimientos'),
@@ -669,7 +931,7 @@ export function crearPanelUI(ctx, ingesta) {
       h(
         'div',
         { class: 'card onboarding' },
-        h('h3', {}, 'Para empezar'),
+        h('h2', {}, 'Para empezar'),
         pasos.map(([hecho, texto, tab]) =>
           h(
             'button',
@@ -696,11 +958,13 @@ export function crearPanelUI(ctx, ingesta) {
     );
   }
 
-  /** Pide el PIN antes de mostrar la app, si está activo. */
+  /** Pide Face ID / huella (si está activo) o el PIN antes de mostrar la app. */
+  let pidiendoPin = null;
   function exigirPin() {
-    const { pinHash, pinSal } = ctx.datos().settings;
+    const { pinHash, pinSal, biometria } = ctx.datos().settings;
     if (!pinHash) return Promise.resolve();
-    return new Promise((resolve) => {
+    if (pidiendoPin) return pidiendoPin;
+    pidiendoPin = new Promise((resolve) => {
       const caja = document.getElementById('overlayPin');
       const entrada = h('input', {
         type: 'password',
@@ -710,30 +974,80 @@ export function crearPanelUI(ctx, ingesta) {
         autocomplete: 'off',
       });
       const mensaje = h('p', { role: 'alert', class: 'nota' });
+      const abrir = () => {
+        caja.hidden = true;
+        guardarFallosPin(null);
+        pidiendoPin = null;
+        resolve();
+      };
       const validar = async () => {
-        const { hash } = await hashPin(entrada.value, pinSal);
-        if (hash === pinHash) {
-          caja.hidden = true;
-          resolve();
-        } else {
-          mensaje.textContent = 'PIN incorrecto';
+        const freno = leerFallosPin();
+        const faltan = Math.ceil((freno.hasta - Date.now()) / 1000);
+        if (faltan > 0) {
+          mensaje.textContent = `Demasiados intentos. Espera ${faltan} s y vuelve a probar.`;
           entrada.value = '';
+          return;
+        }
+        const { hash } = await hashPin(entrada.value, pinSal);
+        if (hash === pinHash) return abrir();
+        const fallos = freno.fallos + 1;
+        const espera = esperaPin(fallos);
+        guardarFallosPin({ fallos, hasta: espera ? Date.now() + espera : 0 });
+        mensaje.textContent = espera
+          ? `PIN incorrecto. Espera ${Math.round(espera / 1000)} s antes de otro intento.`
+          : 'PIN incorrecto';
+        entrada.value = '';
+      };
+      let intentando = false;
+      const conBiometria = async (automatico = false) => {
+        if (intentando) return;
+        intentando = true;
+        try {
+          await desbloquearConBiometria(biometria);
+          abrir();
+        } catch (err) {
+          // El intento automático al abrir puede fallar solo porque el navegador pide un toque.
+          if (automatico && err?.name === 'NotAllowedError') return;
+          mensaje.textContent =
+            err?.name === 'NotAllowedError'
+              ? `${BIO} cancelado. Inténtalo de nuevo o escribe tu PIN.`
+              : `${BIO} no funcionó (${err.message}). Escribe tu PIN.`;
+        } finally {
+          intentando = false;
         }
       };
+      entrada.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') validar();
+      });
       montar(
         caja,
         h(
           'div',
           { class: 'pin-caja' },
           h('h2', {}, 'Finanzas'),
+          biometria
+            ? h(
+                'button',
+                { class: 'btn-accent', id: 'entrarBiometria', onclick: () => conBiometria() },
+                `Entrar con ${BIO}`,
+              )
+            : null,
           entrada,
           mensaje,
-          h('button', { class: 'btn-accent', onclick: validar }, 'Entrar'),
+          h(
+            'button',
+            { class: biometria ? 'btn-ghost' : 'btn-accent', onclick: validar },
+            biometria ? 'Entrar con PIN' : 'Entrar',
+          ),
         ),
       );
       caja.hidden = false;
-      entrada.focus();
+      if (biometria) {
+        // Se intenta solo al abrir; si el navegador exige un toque primero, queda el botón.
+        conBiometria(true);
+      } else entrada.focus();
     });
+    return pidiendoPin;
   }
 
   return { renderHoy, renderPanel, renderPresupuesto, renderAjustes, renderOnboarding, exigirPin };

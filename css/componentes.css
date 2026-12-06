@@ -921,10 +921,52 @@ svg.trend {
   min-height: 48px;
   font-size: 15px;
 }
+/* Las opciones de encender/apagar se ven como el interruptor de Recordatorios (.switch). */
+.campo-check {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
 .campo-check input {
+  position: relative;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.campo-check input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: left 0.15s;
+}
+.campo-check input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.campo-check input:checked::after {
+  left: 23px;
+}
+.campo-check input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .campo-check input,
+  .campo-check input::after {
+    transition: none;
+  }
 }
 .nota {
   margin: 6px 0;
@@ -1570,8 +1612,9 @@ div.chip-urgente {
 .onboarding {
   margin-bottom: 28px;
 }
-.onboarding h3 {
+.onboarding h2 {
   margin-bottom: 10px;
+  font-size: 1.17em;
 }
 .onboarding .btn-ghost {
   height: auto;
@@ -1685,4 +1728,20 @@ body.discreto
   filter: blur(7px);
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* Ajuste al saldo real, dentro de cada cuenta (Ahorro). */
+.ajuste-saldo {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.ajuste-saldo .aj-btn {
+  justify-self: start;
+}
+.programado .fila-acciones {
+  margin-top: 6px;
 }

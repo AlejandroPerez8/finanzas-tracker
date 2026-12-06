@@ -13,8 +13,16 @@ const VERSION = /const VERSION = '([^']+)'/.exec(
 )[1];
 const RETIRO_REAL =
   'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **2436 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
-const RETIRO_HOY =
-  'Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **2436 el 12/11/2026 a las 08:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
+// El aviso de efectivo mira el mes en curso: el retiro "de hoy" lleva la fecha del primer día del
+// mes actual en Bogotá (con una fecha fija, la prueba empezó a fallar al cambiar de mes).
+const MES_BOGOTA = new Intl.DateTimeFormat('es-CO', {
+  timeZone: 'America/Bogota',
+  month: '2-digit',
+  year: 'numeric',
+})
+  .format(new Date())
+  .replace(/\D+/g, '/');
+const RETIRO_HOY = `Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **2436 el 01/${MES_BOGOTA} a las 00:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca`;
 const COMPRA_CON =
   'Bancolombia: Compraste $89,900.00 con tu Tarjeta Debito *2436 en EXITO CALLE 80 el 11/11/2026 a las 19:05.';
 

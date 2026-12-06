@@ -1,0 +1,196 @@
+/**
+ * Desbloqueo con Face ID, Touch ID o huella (WebAuthn con el autenticador del propio equipo).
+ *
+ * Cómo funciona sin servidor: al activarlo, el celular crea un par de llaves; la privada nunca
+ * sale del chip seguro y solo firma tras verificar tu rostro o huella. Guardamos la llave
+ * pública. Al abrir la app pedimos una firma sobre un desafío aleatorio y la comprobamos aquí:
+ * desafío, origen, sitio, la marca "usuario verificado" (UV) y la firma misma.
+ *
+ * Igual que el PIN, es un bloqueo de la pantalla, no cifrado de los datos (docs/SEGURIDAD.md).
+ * El PIN sigue siendo obligatorio como respaldo: si Face ID falla, se entra con el PIN.
+ */
+
+const ALG_ES256 = -7;
+const ALG_RS256 = -257;
+const FLAG_UP = 0x01; // usuario presente
+const FLAG_UV = 0x04; // usuario verificado (rostro, huella o código del equipo)
+
+export const aBase64Url = (bytes) => {
+  const arreglo = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binario = '';
+  for (let i = 0; i < arreglo.length; i += 0x8000)
+    binario += String.fromCharCode.apply(null, arreglo.subarray(i, i + 0x8000));
+  return btoa(binario).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+export const deBase64Url = (texto) => {
+  const b64 = texto.replace(/-/g, '+').replace(/_/g, '/');
+  const relleno = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+  return Uint8Array.from(atob(relleno), (c) => c.charCodeAt(0));
+};
+
+/** "Face ID" en equipos de Apple; en los demás, el nombre genérico. */
+export function nombreBiometria(agente = globalThis.navigator?.userAgent ?? '') {
+  if (/iPhone|iPad/.test(agente)) return 'Face ID';
+  if (/Macintosh/.test(agente)) return 'Touch ID';
+  return 'huella o rostro';
+}
+
+/** ¿Este equipo tiene un autenticador con biometría o código propio? */
+export async function biometriaDisponible(win = globalThis) {
+  try {
+    const PKC = win.PublicKeyCredential;
+    if (!PKC?.isUserVerifyingPlatformAuthenticatorAvailable || !win.isSecureContext) return false;
+    return await PKC.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
+    return false;
+  }
+}
+
+/** Partes del authenticatorData (W3C WebAuthn §6.1). */
+export function leerDatosAutenticador(datos) {
+  const bytes = new Uint8Array(datos);
+  if (bytes.length < 37) throw new Error('Datos del autenticador incompletos');
+  const flags = bytes[32];
+  return {
+    rpIdHash: bytes.slice(0, 32),
+    flags,
+    presente: (flags & FLAG_UP) !== 0,
+    verificado: (flags & FLAG_UV) !== 0,
+  };
+}
+
+/** Firma ECDSA en DER (SEQUENCE de dos INTEGER) → r‖s de 64 bytes, que es lo que pide WebCrypto. */
+export function derARaw(der) {
+  const b = new Uint8Array(der);
+  if (b[0] !== 0x30) throw new Error('Firma con formato desconocido');
+  let i = b[1] & 0x80 ? 2 + (b[1] & 0x7f) : 2;
+  const entero = () => {
+    if (b[i] !== 0x02) throw new Error('Firma con formato desconocido');
+    const largo = b[i + 1];
+    let valor = b.slice(i + 2, i + 2 + largo);
+    i += 2 + largo;
+    while (valor.length > 32 && valor[0] === 0) valor = valor.slice(1);
+    if (valor.length > 32) throw new Error('Firma con formato desconocido');
+    const salida = new Uint8Array(32);
+    salida.set(valor, 32 - valor.length);
+    return salida;
+  };
+  const r = entero();
+  const s = entero();
+  const raw = new Uint8Array(64);
+  raw.set(r);
+  raw.set(s, 32);
+  return raw;
+}
+
+const igualBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * Comprueba una aserción. Lanza con un mensaje claro si algo no cuadra.
+ * @param {{clave?:string, alg?:number}} guardada lo que se guardó al activar
+ * @param {{clientDataJSON:ArrayBuffer, authenticatorData:ArrayBuffer, signature:ArrayBuffer}} respuesta
+ * @param {{desafio:Uint8Array, origen:string, rpId:string, subtle?:SubtleCrypto}} esperado
+ */
+export async function verificarAsercion(
+  guardada,
+  respuesta,
+  { desafio, origen, rpId, subtle = crypto.subtle },
+) {
+  const cliente = JSON.parse(new TextDecoder().decode(respuesta.clientDataJSON));
+  if (cliente.type !== 'webauthn.get') throw new Error('Respuesta de otro tipo');
+  if (!igualBytes(deBase64Url(cliente.challenge), desafio)) throw new Error('El desafío no coincide');
+  if (cliente.origin !== origen) throw new Error('La respuesta viene de otro sitio');
+
+  const auth = leerDatosAutenticador(respuesta.authenticatorData);
+  const hashSitio = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(rpId)));
+  if (!igualBytes(auth.rpIdHash, hashSitio)) throw new Error('La llave es de otro sitio');
+  if (!auth.presente || !auth.verificado) throw new Error('El equipo no verificó tu identidad');
+
+  // Algunos navegadores viejos no entregan la llave pública al activar: ahí basta con lo
+  // anterior (el chip seguro solo responde a la llave registrada para este sitio).
+  if (!guardada.clave) return true;
+  const hashCliente = new Uint8Array(await subtle.digest('SHA-256', respuesta.clientDataJSON));
+  const authBytes = new Uint8Array(respuesta.authenticatorData);
+  const firmado = new Uint8Array(authBytes.length + hashCliente.length);
+  firmado.set(authBytes);
+  firmado.set(hashCliente, authBytes.length);
+  const spki = deBase64Url(guardada.clave);
+  let valida;
+  if ((guardada.alg ?? ALG_ES256) === ALG_ES256) {
+    const llave = await subtle.importKey('spki', spki, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
+      'verify',
+    ]);
+    valida = await subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      llave,
+      derARaw(respuesta.signature),
+      firmado,
+    );
+  } else if (guardada.alg === ALG_RS256) {
+    const llave = await subtle.importKey(
+      'spki',
+      spki,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    valida = await subtle.verify('RSASSA-PKCS1-v1_5', llave, respuesta.signature, firmado);
+  } else {
+    throw new Error('Tipo de llave no soportado');
+  }
+  if (!valida) throw new Error('La firma no es válida');
+  return true;
+}
+
+/** Crea la llave en este equipo. Devuelve lo que hay que guardar en ajustes. */
+export async function activarBiometria({ nav = navigator, loc = location } = {}) {
+  const credencial = await nav.credentials.create({
+    publicKey: {
+      rp: { name: 'Finanzas Tracker', id: loc.hostname },
+      user: {
+        id: crypto.getRandomValues(new Uint8Array(16)),
+        name: 'finanzas',
+        displayName: 'Finanzas Tracker',
+      },
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      pubKeyCredParams: [
+        { type: 'public-key', alg: ALG_ES256 },
+        { type: 'public-key', alg: ALG_RS256 },
+      ],
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        userVerification: 'required',
+        residentKey: 'discouraged',
+      },
+      timeout: 60000,
+      attestation: 'none',
+    },
+  });
+  if (!credencial) throw new Error('No se pudo activar');
+  const r = credencial.response;
+  const clave = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
+  const alg = typeof r.getPublicKeyAlgorithm === 'function' ? r.getPublicKeyAlgorithm() : ALG_ES256;
+  return {
+    id: aBase64Url(credencial.rawId),
+    ...(clave ? { clave: aBase64Url(clave) } : {}),
+    alg,
+    creada: new Date().toISOString(),
+  };
+}
+
+/** Pide Face ID / huella y verifica la firma. Lanza si el usuario cancela o algo no cuadra. */
+export async function desbloquearConBiometria(guardada, { nav = navigator, loc = location } = {}) {
+  const desafio = crypto.getRandomValues(new Uint8Array(32));
+  const asercion = await nav.credentials.get({
+    publicKey: {
+      challenge: desafio,
+      rpId: loc.hostname,
+      allowCredentials: [{ type: 'public-key', id: deBase64Url(guardada.id) }],
+      userVerification: 'required',
+      timeout: 60000,
+    },
+  });
+  if (!asercion) throw new Error('Cancelado');
+  return verificarAsercion(guardada, asercion.response, { desafio, origen: loc.origin, rpId: loc.hostname });
+}

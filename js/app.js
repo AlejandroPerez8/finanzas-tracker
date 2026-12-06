@@ -7,16 +7,16 @@ import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO } from './domain/categorias.js';
 import { saldoCuenta, estadisticasMes, cuenta as esVigente, textoTasaAhorro } from './domain/movimientos.js';
 import { patrimonio } from './domain/presupuesto.js';
 import { proyeccionCdt } from './domain/deudas.js';
-import { diaBogota } from './domain/fechas.js';
+import { diaBogota, textoDias } from './domain/fechas.js';
 import { sincronizarCiclos } from './domain/tarjetas.js';
 import { cargar, guardar as guardarDb } from './db.js';
 import { migrar } from './services/migraciones.js';
-import { exportable, validarCopia, cifrar, descifrar, estaCifrado } from './services/backup.js';
 import { agregados, promptReporte } from './services/reportes.js';
 import { aprender } from './services/categorizacion.js';
 import { registrarDiferida } from './services/ingesta.js';
 import { proyeccionCierre, comparativoCategorias } from './domain/analisis.js';
 import { metaAhorro } from './domain/salud.js';
+import { ajusteDeSaldo } from './domain/programados.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
 import { iconoHtml } from './ui/iconos.js';
@@ -480,6 +480,11 @@ import { iconoHtml } from './ui/iconos.js';
           </summary>
           <div class="fila-cuerpo">
             <div class="fila-detalle">${digitos ? escapeAttr(digitos) : 'Sin dígitos registrados: agrégalos para que los correos del banco se asocien solos.'}</div>
+            <div class="ajuste-saldo">
+              <label class="campo"><span class="campo-etiqueta">Saldo que muestra el banco</span><input type="number" inputmode="numeric" step="1" class="aj-real" placeholder="${escapeAttr(String(bal))}"></label>
+              <button class="btn-mini aj-btn">Ajustar saldo</button>
+              <p class="nota">Lo que no llega por correo (intereses, 4x1000, cuota de manejo) queda como un movimiento por la diferencia.</p>
+            </div>
             <div class="fila-acciones">
               <button class="btn-mini acc-edit-btn">${iconoHtml('editar')}Editar</button>
               <button class="btn-mini peligro acc-del-btn">${iconoHtml('eliminar')}Eliminar</button>
@@ -490,6 +495,21 @@ import { iconoHtml } from './ui/iconos.js';
       listEl.querySelectorAll('.acc-edit-btn').forEach(btn=>{
         btn.addEventListener('click', ()=>{
           openEditModal('account', btn.closest('.acc-row').dataset.acc);
+        });
+      });
+      listEl.querySelectorAll('.aj-btn').forEach(btn=>{
+        btn.addEventListener('click', async ()=>{
+          const fila = btn.closest('.acc-row');
+          const acc = data.accounts.find(a=>a.id===fila.dataset.acc);
+          let mov;
+          try{
+            mov = ajusteDeSaldo({ cuenta: acc, saldoReal: fila.querySelector('.aj-real').value, transacciones: data.transactions, fecha: hoyKey(), id: uid('t') });
+          }catch(err){ showToast(err.message); return; }
+          if(!mov){ showToast('El saldo ya coincide con el del banco'); return; }
+          const como = mov.type==='income' ? `un ingreso de ${formatCOP(mov.amount)} en "${mov.category}"` : `un gasto de ${formatCOP(mov.amount)} en "${mov.category}"`;
+          if(!await askConfirm(`Se registrará ${como} para que ${acc.name} quede igual al banco. Si fue otra cosa, cambia la categoría después en Movs.`)) return;
+          data.transactions.push(mov);
+          await saveData(); showToast('Saldo ajustado'); renderAll();
         });
       });
       listEl.querySelectorAll('.acc-del-btn').forEach(btn=>{
@@ -646,7 +666,7 @@ import { iconoHtml } from './ui/iconos.js';
     if(t5.length){
       invBanner.classList.add('show','warn');
       invTextEl.textContent = t5.length===1
-        ? `¡Urgente! Tu CDT en ${t5[0].inv.entity} vence en ${t5[0].m.daysLeft} día(s). Decide si renuevas o retiras.`
+        ? `¡Urgente! Tu CDT en ${t5[0].inv.entity} vence ${textoDias(t5[0].m.daysLeft)}. Decide si renuevas o retiras.`
         : `${t5.length} CDT vencen en 5 días o menos — revisa la sección de inversiones.`;
     } else if(t15.length){
       invBanner.classList.add('show','amber');
@@ -1259,20 +1279,26 @@ import { iconoHtml } from './ui/iconos.js';
     return html;
   }
 
-  // Genera un análisis local (sin IA) cuando no hay una API key configurada
-  // o la llamada a Anthropic falla (p. ej. en GitHub Pages sin backend propio).
+  // Análisis local (sin IA), generado en el dispositivo.
   function buildLocalFallbackReport(monthKey, stats){
     const capacity = avgMonthlyCapacity();
     const totalBalance = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
     const topCat = Object.entries(stats.byCategory).sort((a,b)=>b[1]-a[1])[0];
     let html = '<h3>Diagnóstico del mes</h3>';
-    html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro del ${stats.savingsRate}%).</p>`;
+    const meta = metaAhorro(data);
+    if(stats.income>0){
+      html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro del ${stats.savingsRate} %).</p>`;
+    } else {
+      html += `<p>En ${monthLabel(monthKey)} no registraste ingresos y tus gastos fueron <b>${formatCOP(stats.expense)}</b>. Sin ingresos no se puede calcular una tasa de ahorro.</p>`;
+    }
     if(topCat) html += `<p>Tu categoría de mayor gasto fue <b>${escapeAttr(topCat[0])}</b> con ${formatCOP(topCat[1])}.</p>`;
     html += '<h3>Recomendaciones</h3><ul>';
-    if(stats.savingsRate < 10) html += '<li>Tu tasa de ahorro está baja; intenta apartar al menos un 10-20% de tus ingresos apenas los recibas.</li>';
-    else html += '<li>Buena tasa de ahorro este mes — mantenla si puedes.</li>';
+    if(stats.income<=0) html += '<li>Si sí recibiste dinero este mes (sueldo, transferencias), regístralo para que el análisis sea real.</li>';
+    else if(stats.savingsRate < meta) html += `<li>Tu tasa de ahorro (${stats.savingsRate} %) está por debajo de tu meta del ${meta} %. Aparta ese porcentaje apenas recibas el ingreso.</li>`;
+    else html += `<li>Cumpliste tu meta de ahorro del ${meta} %. Mantenla y lleva el excedente a una meta o un CDT.</li>`;
     if(topCat) html += `<li>Revisa si hay margen para recortar gasto en <b>${escapeAttr(topCat[0])}</b>.</li>`;
-    if(capacity!==null) html += `<li>Con tu capacidad de ahorro promedio (${formatCOP(capacity)}/mes) puedes ajustar el aporte mensual a tus metas.</li>`;
+    if(capacity!==null && capacity>0) html += `<li>En promedio te sobran ${formatCOP(Math.round(capacity))} al mes: puedes ajustar el aporte mensual a tus metas.</li>`;
+    else if(capacity!==null) html += `<li>En los últimos meses gastaste en promedio ${formatCOP(Math.round(-capacity))} más de lo que entró. Antes de nuevas metas, cierra esa brecha.</li>`;
     const deuda = patrimonio(data).pasivos;
     if(deuda>0) html += `<li>Tienes deudas por <b>${formatCOP(deuda)}</b>. Compara en Tarjetas el costo de pagar solo el mínimo.</li>`;
     if(totalBalance<=0) html += '<li>Tu saldo consolidado está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.</li>';
@@ -1282,11 +1308,8 @@ import { iconoHtml } from './ui/iconos.js';
 
   async function requestAiAnalysis(report){
     const stats = { income: report.income, expense: report.expense, balance: report.balance, savingsRate: report.savingsRate, byCategory: report.byCategory };
-    // Esta app corre sola (GitHub Pages), sin backend ni API key configurada,
-    // así que no intentamos llamar a la API de Anthropic directamente — eso
-    // solo funcionaría dentro del entorno de Claude.ai. En su lugar generamos
-    // de inmediato un análisis local (reglas simples) y dejamos disponible la
-    // opción de copiar un prompt para pedirle un análisis más completo a Claude.
+    // Sin backend no hay llamada a ninguna IA: el análisis es local (reglas simples) y queda
+    // la opción de copiar un prompt para pedirle a Claude un análisis más completo.
     report.aiHtml = buildLocalFallbackReport(report.monthKey, stats);
     report.aiDate = hoyKey();
     await saveData();
@@ -1381,7 +1404,7 @@ import { iconoHtml } from './ui/iconos.js';
           ? `<div class="ai-box"><div class="ai-meta">Análisis local (sin IA) · ${r.aiDate||''}</div>${r.aiHtml}</div>`
           : `<button class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${r.monthKey}">Generar análisis</button>`);
       return `<div class="report-card">
-        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.savingsRate}% ahorro</span></div>
+        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.income>0 ? `${r.savingsRate} % ahorro` : 'sin ingresos'}</span></div>
         <div class="report-stats">
           <div class="stat"><div class="v color-ingreso">${formatCOP(r.income)}</div><div class="l">Ingresos</div></div>
           <div class="stat"><div class="v color-gasto">${formatCOP(r.expense)}</div><div class="l">Gastos</div></div>
@@ -1445,90 +1468,7 @@ import { iconoHtml } from './ui/iconos.js';
     if('Notification' in window){ await Notification.requestPermission(); renderSettings(); }
   });
 
-  document.getElementById('exportBtn').addEventListener('click', async ()=>{
-    try{
-      const clave = document.getElementById('exportClave').value;
-      const contenido = clave ? await cifrar(exportable(data), clave) : exportable(data);
-      descargar(`finanzas-backup-${hoyKey()}${clave ? '.cifrado' : ''}.json`, JSON.stringify(contenido, null, 2), 'application/json');
-      document.getElementById('exportClave').value='';
-      showToast('Copia descargada');
-    }catch(err){ showToast(err.message); }
-  });
-  document.getElementById('importBtn').addEventListener('click', ()=>{ document.getElementById('importFile').click(); });
-  document.getElementById('importFile').addEventListener('change', async (e)=>{
-    const file = e.target.files[0]; if(!file) return;
-    e.target.value = '';
-    try{
-      let parsed = JSON.parse(await file.text());
-      if(estaCifrado(parsed)) parsed = await descifrar(parsed, document.getElementById('exportClave').value);
-      validarCopia(parsed);
-      if(!await askConfirm('Esto reemplazará tus datos actuales en esta app. ¿Continuar?')) return;
-      // Se conserva la conexión local, que nunca viaja en las copias.
-      const conexion = data.settings?.ingesta;
-      const nuevos = migrar(parsed).datos;
-      // El HTML guardado de un archivo externo no es confiable; el análisis se puede regenerar.
-      nuevos.reports.forEach(r=>{ delete r.aiHtml; });
-      if(conexion){ nuevos.settings.ingesta = { ...nuevos.settings.ingesta, url: conexion.url, token: conexion.token }; }
-      data = nuevos;
-      await saveData(); renderAll();
-      showToast('Datos restaurados');
-    }catch(err){ showToast(err.message || 'Archivo inválido'); }
-  });
-
-  // ---- Instalar como app ----
-  let deferredInstallPrompt = null;
-  window.addEventListener('beforeinstallprompt', (e)=>{
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    renderInstallBanner();
-  });
-  function isStandalone(){
-    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  }
-  async function renderInstallBanner(){
-    const banner=document.getElementById('installBanner');
-    if(isStandalone()){ banner.classList.remove('show'); return; }
-    const ua=navigator.userAgent;
-    const isIOS=/iPad|iPhone|iPod/.test(ua)&&!window.MSStream;
-    const isAndroid=/Android/i.test(ua);
-    const textEl=document.getElementById('installBannerText');
-    const btn=document.getElementById('installDismissBtn');
-    let installBtn=document.getElementById('installNowBtn');
-
-    if(!installBtn){
-      installBtn=document.createElement('button');
-      installBtn.id='installNowBtn';
-      installBtn.className='btn-accent boton-pequeno boton-pequeno--separado';
-      btn.parentElement.insertBefore(installBtn,btn);
-    }
-
-    if(deferredInstallPrompt){
-      textEl.innerHTML='La app está lista para instalarse. Pulsa <b>Instalar app</b>.';
-      installBtn.style.display='inline-block';
-      installBtn.textContent='Instalar app';
-      installBtn.onclick=async()=>{
-        deferredInstallPrompt.prompt();
-        try{ await deferredInstallPrompt.userChoice; }catch(e){}
-        deferredInstallPrompt=null;
-        renderInstallBanner();
-      };
-    }else if(isIOS){
-      textEl.innerHTML='En iPhone/iPad: toca <b>Compartir</b> ↑ y luego <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
-    }else if(isAndroid){
-      textEl.innerHTML='En Android: abre el menú ⋮ y busca <b>“Instalar app”</b> o <b>“Añadir a pantalla de inicio”</b>.';
-      installBtn.style.display='none';
-    }else{
-      // En un computador sin opción de instalar no hay nada útil que decir.
-      banner.classList.remove('show');
-      return;
-    }
-    banner.classList.add('show');
-  }
-
-  document.getElementById('installDismissBtn').addEventListener('click', ()=>{
-    document.getElementById('installBanner').classList.remove('show');
-  });
+  // Copias de seguridad e instalación: js/ui/copias.js y js/ui/instalar.js.
 
   function renderAll(){
     populateCategoryDatalist();
@@ -1542,7 +1482,6 @@ import { iconoHtml } from './ui/iconos.js';
     renderInvestments();
     renderReports();
     renderSettings();
-    renderInstallBanner();
     interfaz.render();
   }
 
@@ -1565,6 +1504,7 @@ import { iconoHtml } from './ui/iconos.js';
     populateCategoryDatalist();
     await iniciarInterfaz(interfaz, {
       datos: ()=>data,
+      reemplazarDatos: (nuevos)=>{ data = nuevos; },
       guardar: saveData,
       renderAll,
       toast: showToast,

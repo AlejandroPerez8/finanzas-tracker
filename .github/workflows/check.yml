@@ -1,12 +1,46 @@
 name: check
 on: [push, pull_request]
+
+# Solo lectura: ningún paso necesita escribir en el repositorio.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Fijadas por SHA (no se pueden cambiar a escondidas); Dependabot avisa de versiones nuevas.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm audit --audit-level=high
+
+  # Las pruebas de humo abren la app de verdad en Chrome (pantallas, copia cifrada, Face ID simulado).
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Google Chrome ya viene instalado en las máquinas ubuntu-latest de GitHub.
+      - run: npm run test:smoke
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+          SMOKE_SALIDA: capturas
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capturas-smoke
+          path: capturas
+          retention-days: 7

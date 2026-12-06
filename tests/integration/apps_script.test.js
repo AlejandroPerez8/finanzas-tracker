@@ -20,7 +20,10 @@ function crearHoja() {
     setValues: (v) =>
       v.forEach((fila, i) => {
         celdas[r - 1 + i] ??= Array(8).fill('');
-        fila.forEach((x, j) => (celdas[r - 1 + i][c - 1 + j] = x));
+        // Como en Sheets: el apóstrofo inicial marca texto y no queda en el valor.
+        fila.forEach(
+          (x, j) => (celdas[r - 1 + i][c - 1 + j] = typeof x === 'string' ? x.replace(/^'/, '') : x),
+        );
       }),
     setValue: (x) => (celdas[r - 1][c - 1] = x),
     setNumberFormat: () => {},
@@ -45,7 +48,7 @@ function crearHoja() {
   };
 }
 
-function cargarScript() {
+function cargarScript({ correos = [] } = {}) {
   const props = new Map([
     ['SHEET_ID', 'hoja'],
     ['TOKEN', TOKEN],
@@ -72,6 +75,11 @@ function cargarScript() {
       getUuid: () => crypto.randomUUID(),
     },
     Logger: { log() {} },
+    GmailApp: {
+      getUserLabelByName: () => ({}),
+      createLabel: () => ({}),
+      search: () => [{ getMessages: () => correos, addLabel() {} }],
+    },
     console,
   };
   vm.createContext(ctx);
@@ -101,8 +109,9 @@ test('Apps Script: ping, pending y ack por POST con el token en el cuerpo', () =
   assert.equal(s.post({ action: 'ping', token: 'x'.repeat(48) }).error, 'unauthorized');
   // Un POST sin acción (como el antiguo envío de mensajes desde el celular) se rechaza.
   assert.equal(s.post({ source: 'x', text: 'Bancolombia: Compraste $1' }).error, 'bad_request');
-  // GET sigue funcionando para apps anteriores a 5.2.
-  assert.equal(s.ctx.doGet({ parameter: { token: TOKEN, action: 'ping' } }).ok, true);
+  // Desde 6.1, GET no atiende nada, ni con el token correcto: el token nunca va en la URL.
+  assert.equal(s.ctx.doGet({ parameter: { token: TOKEN, action: 'ping' } }).error, 'use_post');
+  assert.equal(s.ctx.doGet({ parameter: { token: TOKEN, action: 'pending' } }).ok, false);
 });
 
 test('Apps Script: archivar lo importado viejo no mueve el cursor ni repite rowId', () => {
@@ -143,4 +152,101 @@ test('Apps Script: una hoja existente sin contador continúa la numeración', ()
   s.correo('Bancolombia: B $2', new Date().toISOString());
   s.props.delete('ULTIMO_ROW'); // como una instalación anterior a 5.2
   assert.equal(s.correo('Bancolombia: C $3', new Date().toISOString()).rowId, 'r_000003');
+});
+
+/** Correo de Gmail mínimo: remitente, encabezados crudos y cuerpo. */
+function correoGmail(
+  id,
+  from,
+  cabeceras,
+  cuerpo = 'Bancolombia: Compraste $10.000 en TIENDA con tu T.Deb *1234',
+) {
+  return {
+    getId: () => id,
+    getDate: () => new Date(),
+    getFrom: () => from,
+    getRawContent: () => `${cabeceras}
+
+${cuerpo}`,
+    getPlainBody: () => cuerpo,
+    getBody: () => cuerpo,
+  };
+}
+const DKIM_OK = (d) =>
+  `Authentication-Results: mx.google.com;
+       dkim=pass header.i=@${d} header.s=s1 header.b=abc;
+       spf=pass`;
+
+test('Apps Script: solo el dominio del banco con DKIM verificado por Gmail cuenta como del banco', () => {
+  const s = cargarScript({
+    correos: [
+      correoGmail(
+        'a',
+        'Bancolombia <alertasynotificaciones@an.notificacionesbancolombia.com>',
+        DKIM_OK('an.notificacionesbancolombia.com'),
+      ),
+      // Nombre visible falso: dice Bancolombia, pero la dirección es de otro dominio.
+      correoGmail('b', '"Bancolombia" <alertas@estafa.example>', DKIM_OK('estafa.example')),
+      // Dominio del banco escrito a mano, pero sin firma DKIM válida.
+      correoGmail(
+        'c',
+        'Bancolombia <alertas@bancolombia.com.co>',
+        'Authentication-Results: mx.google.com; dkim=fail header.i=@bancolombia.com.co',
+      ),
+      // Un Authentication-Results que el atacante trae puesto (no lo agregó Google) no cuenta.
+      correoGmail(
+        'd',
+        'Bancolombia <alertas@bancolombia.com.co>',
+        'Authentication-Results: otro.servidor; dkim=pass header.i=@bancolombia.com.co',
+      ),
+      // Dominio parecido que solo termina igual.
+      correoGmail('e', 'Bancolombia <x@falsobancolombia.com>', DKIM_OK('falsobancolombia.com')),
+      // Sin "bancolombia" en el remitente ni siquiera entra.
+      correoGmail('f', 'Tienda <hola@tienda.example>', DKIM_OK('tienda.example')),
+    ],
+  });
+  s.ctx.capturarGmail();
+  const filas = s.hoja.celdas.slice(1).filter((f) => f[0]);
+  assert.deepEqual(
+    filas.map((f) => [f[2], f[4]]),
+    [
+      ['a', 'bancolombia'],
+      ['b', 'no_verificado'],
+      ['c', 'no_verificado'],
+      ['d', 'no_verificado'],
+      ['e', 'no_verificado'],
+    ],
+  );
+  assert.ok(
+    filas.every((f) => f[5].startsWith('Bancolombia:')),
+    'el texto se guarda sin el apóstrofo',
+  );
+});
+
+test('Apps Script: la captura escribe todo en lote, sin repetir lo ya capturado', () => {
+  const correos = [1, 2, 3].map((n) =>
+    correoGmail(
+      `m${n}`,
+      'Bancolombia <a@notificacionesbancolombia.com>',
+      DKIM_OK('notificacionesbancolombia.com'),
+    ),
+  );
+  const s = cargarScript({ correos });
+  let lecturas = 0;
+  const original = s.hoja.getRange;
+  s.hoja.getRange = (...a) => {
+    const r = original(...a);
+    const get = r.getValues;
+    r.getValues = () => (lecturas++, get());
+    return r;
+  };
+  s.ctx.capturarGmail();
+  assert.equal(s.hoja.getLastRow(), 4);
+  assert.ok(lecturas <= 2, `leyó la hoja ${lecturas} veces para 3 correos`);
+  s.ctx.capturarGmail(); // segunda pasada: nada nuevo
+  assert.equal(s.hoja.getLastRow(), 4);
+  assert.deepEqual(
+    s.hoja.celdas.slice(1, 4).map((f) => f[0]),
+    ['r_000001', 'r_000002', 'r_000003'],
+  );
 });

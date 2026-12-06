@@ -152,6 +152,16 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   await p.locator('.subtab', { hasText: 'No reconocidos' }).click();
   assert.ok((await p.textContent('#vistaIngesta')).includes('<b>desconocido</b>'), 'se ve como texto');
   await p.getByRole('button', { name: 'Ignorar' }).click();
+
+  // Latido: si el disparador de Gmail lleva horas sin correr, Inicio lo dice; al volver, se va.
+  const sincronizar = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  estado.ultimaCaptura = new Date(Date.now() - 5 * 3600_000).toISOString();
+  await sincronizar();
+  await tab(p, 'Inicio');
+  await p.locator('#avisoScriptCaido', { hasText: 'desde hace 5 h' }).waitFor();
+  estado.ultimaCaptura = new Date().toISOString();
+  await sincronizar();
+  await p.locator('#avisoScriptCaido').waitFor({ state: 'detached' });
 });
 
 prueba('tarjeta: compra a cuotas y pago no cuentan doble', async () => {
@@ -461,6 +471,57 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
     () => window.getComputedStyle(document.getElementById('overlayPin')).backgroundColor,
   );
   assert.ok(!/rgba\(.*,\s*0?\.\d+\)/.test(fondo), `bloqueo translúcido: ${fondo}`);
+
+  // Cinco PIN errados frenan los intentos, incluso el PIN correcto, aunque se recargue.
+  const pin = p.locator('input[aria-label="PIN"]');
+  const mensaje = p.locator('#overlayPin [role="alert"]');
+  for (let i = 0; i < 5; i++) {
+    await pin.fill('0000');
+    await pin.press('Enter');
+    await p.waitForFunction((n) => {
+      const r = JSON.parse(localStorage.getItem('finanzas-pin-fallos') || '{}');
+      return r.fallos === n;
+    }, i + 1);
+  }
+  await mensaje.filter({ hasText: 'Espera 30 s' }).waitFor();
+  await p.reload();
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await mensaje.filter({ hasText: 'Demasiados intentos' }).waitFor();
+  assert.ok(!(await p.locator('#overlayPin').isHidden()), 'el freno dejó pasar el PIN');
+
+  // Pasada la espera, el PIN correcto abre y borra el freno.
+  await p.evaluate(() => {
+    const r = JSON.parse(localStorage.getItem('finanzas-pin-fallos'));
+    localStorage.setItem('finanzas-pin-fallos', JSON.stringify({ ...r, hasta: 0 }));
+  });
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
+  assert.equal(await p.evaluate(() => localStorage.getItem('finanzas-pin-fallos')), null);
+
+  // Más de 2 minutos en segundo plano: al volver se pide el PIN otra vez.
+  const cambiarVisibilidad = (estado, adelantoMs = 0) =>
+    p.evaluate(
+      ([e, ms]) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e });
+        if (ms) {
+          const real = Date.now;
+          Date.now = () => real() + ms;
+        }
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      [estado, adelantoMs],
+    );
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 30_000);
+  assert.ok(await p.locator('#overlayPin').isHidden(), 'se bloqueó tras solo 30 s fuera');
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 3 * 60_000);
+  await p.locator('#overlayPin').waitFor({ state: 'visible' });
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
   await contexto.close();
 });
 
@@ -535,6 +596,166 @@ prueba('traslado entre cuentas, abono a una deuda y buscador del historial', asy
   await p.locator('#historyFilters .filtro', { hasText: 'Gastos' }).click();
   await p.waitForFunction(() => document.querySelectorAll('#historyList details.fila').length === 1);
   assert.ok((await p.textContent('#historySummary')).includes('salieron $20.000'));
+  await contexto.close();
+});
+
+/** Guarda `json` como datos de la app y recarga. */
+prueba('dentro de un iframe de otro sitio la app no se muestra (antimarcos)', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  // Una página en blanco (otro origen) que mete la app en un marco.
+  await p.setContent(`<iframe src="${BASE}" width="390" height="600"></iframe>`);
+  const marco = await (await p.waitForSelector('iframe')).contentFrame();
+  await marco.waitForLoadState('load');
+  const visible = await marco.evaluate(() => window.getComputedStyle(document.documentElement).display);
+  if (visible !== 'none') throw new Error(`la app se ve dentro del marco (display: ${visible})`);
+  await contexto.close();
+});
+
+prueba('programado sin correo se registra solo una vez y el ajuste de saldo trae los intereses', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Ahorros');
+  await p.fill('#accBalance', '2000000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+
+  // Programado con el día de hoy (Bogotá): se registra al guardarlo.
+  const diaHoy = Number(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', day: 'numeric' }).format(new Date()),
+  );
+  await tab(p, 'Más');
+  const form = p.locator('#formProgramado');
+  await form.locator('summary').click();
+  await form.getByLabel('Nombre').fill('Arriendo');
+  await form.getByLabel('Monto').fill('1200000');
+  await form.getByLabel('Categoría').fill('Vivienda');
+  await form.getByLabel('Día del mes').fill(String(diaHoy));
+  await form.getByRole('button', { name: 'Guardar programado' }).click();
+  await p.locator('#listaProgramados .programado', { hasText: 'Arriendo' }).waitFor();
+  const programados = (d) => d.transactions.filter((t) => t.programadoId);
+  let d = await datos(p);
+  assert.equal(programados(d).length, 1, 'se registró hoy');
+  assert.equal(programados(d)[0].amount, 1200000);
+  await p.reload();
+  await p.waitForSelector('#vistaPanel .patrimonio-neto');
+  d = await datos(p);
+  assert.equal(programados(d).length, 1, 'recargar no lo duplica');
+
+  // Pausar y quitar.
+  await tab(p, 'Más');
+  const fila = p.locator('#listaProgramados .programado', { hasText: 'Arriendo' });
+  await fila.getByRole('button', { name: 'Pausar' }).click();
+  await fila.getByText('En pausa').waitFor();
+
+  // Ajuste de saldo: el banco muestra 1234 pesos más (intereses).
+  await tab(p, 'Ahorro');
+  const cuenta = p.locator('#accountsList .acc-row').first();
+  await cuenta.evaluate((d) => (d.open = true));
+  await cuenta.locator('.aj-real').fill(String(2000000 - 1200000 + 1234));
+  await cuenta.locator('.aj-btn').click();
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => document.body.textContent.includes('Saldo ajustado'));
+  d = await datos(p);
+  const ajuste = d.transactions.find((t) => t.origen === 'ajuste');
+  assert.equal(ajuste.type, 'income');
+  assert.equal(ajuste.amount, 1234);
+  assert.equal(ajuste.category, 'Intereses');
+  await cuenta.evaluate((d) => (d.open = true));
+  await cuenta.locator('.aj-real').fill(String(2000000 - 1200000 + 1234));
+  await cuenta.locator('.aj-btn').click();
+  await p.waitForFunction(() => document.body.textContent.includes('ya coincide'));
+  await contexto.close();
+});
+
+async function sembrar(p, json) {
+  await p.evaluate(
+    (valor) =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => {
+          const tx = r.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(valor, 'finance-data');
+          tx.oncomplete = res;
+        };
+      }),
+    json,
+  );
+  await p.reload();
+}
+
+prueba('copia cifrada grande (~700 movimientos): se descarga, se abre y apaga el recordatorio', async () => {
+  const { pagina: p, contexto } = await nuevaPagina({ acceptDownloads: true });
+  COMPARTIDO.p = p;
+  await p.goto(BASE);
+  await sembrar(p, JSON.stringify(datosReales({ cantidadExtra: 700 })));
+  await p.waitForSelector('#vistaCopia .recordatorio-copia');
+  assert.match(await p.textContent('#vistaCopia'), /Aún no has descargado ninguna copia/);
+  await p.click('#vistaCopia .btn-accent');
+  await p.waitForFunction(() => document.activeElement?.id === 'exportBtn');
+  await p.fill('#exportClave', 'clave-de-prueba-larga');
+  const [descarga] = await Promise.all([p.waitForEvent('download'), p.click('#exportBtn')]);
+  const paquete = JSON.parse(readFileSync(await descarga.path(), 'utf8'));
+  assert.equal(paquete.formato, 'finanzas-cifrado-v1');
+  assert.ok(paquete.datos.length > 200_000, `la copia pesa ${paquete.datos.length} caracteres`);
+  // Se abre con la misma clave, en el navegador (como al restaurar).
+  const movimientos = await p.evaluate(async (pq) => {
+    const { descifrar } = await import('./js/services/backup.js');
+    return (await descifrar(pq, 'clave-de-prueba-larga')).transactions.length;
+  }, paquete);
+  assert.ok(movimientos > 700);
+  await p.waitForFunction(() => !document.querySelector('#vistaCopia .recordatorio-copia'));
+  assert.ok((await datos(p)).settings.ultimaCopia, 'anotó la fecha de la copia');
+  await contexto.close();
+});
+
+prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda el PIN', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  COMPARTIDO.p = p;
+  // WebAuthn no acepta una IP como sitio: esta prueba entra por "localhost".
+  const local = BASE.replace('127.0.0.1', 'localhost');
+  const cdp = await contexto.newCDPSession(p);
+  // Chrome solo atiende WebAuthn en la pestaña con el foco; las otras pruebas dejan pestañas abiertas.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await p.goto(local);
+  await tab(p, 'Más');
+  // Sin PIN no se ofrece: Face ID siempre va con el PIN de respaldo.
+  await p.waitForSelector('#vistaAjustes >> text=Activa primero un PIN');
+  await p.fill('#vistaAjustes input[placeholder="4 a 8 dígitos"]', '2468');
+  await p.click('#vistaAjustes button:has-text("Activar PIN")');
+  await p.click('#vistaAjustes button:has-text("Entrar con huella o rostro")');
+  await p.waitForSelector('#vistaAjustes button:has-text("Dejar de usar huella o rostro")');
+  const bio = (await datos(p)).settings.biometria;
+  assert.ok(bio?.id && bio?.clave, 'guardó la llave pública');
+
+  // Al volver a abrir, entra solo con la biometría.
+  await p.reload();
+  await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+
+  // Si el equipo no verifica a la persona, la app sigue cerrada y el PIN la abre.
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await p.reload();
+  await p.waitForSelector('#overlayPin:not([hidden]) #entrarBiometria');
+  await p.waitForTimeout(800);
+  assert.equal(await p.locator('#overlayPin').isHidden(), false, 'sin verificación no abre');
+  await p.fill('#overlayPin input[type=password]', '2468');
+  await p.click('#overlayPin button:has-text("Entrar con PIN")');
+  await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
   await contexto.close();
 });
 

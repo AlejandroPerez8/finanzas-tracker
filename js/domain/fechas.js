@@ -93,3 +93,17 @@ export function interpretarHora(texto) {
   if (sufijo === 'a' && h === 12) h = 0;
   return h <= 23 && min <= 59 ? `${pad(h)}:${pad(min)}` : null;
 }
+
+/** "en 3 días", "mañana", "hoy", "ayer", "hace 2 días"; sin fecha, "este mes". */
+export function textoDias(dias) {
+  if (dias == null) return 'este mes';
+  if (dias === 0) return 'hoy';
+  if (dias === 1) return 'mañana';
+  if (dias === -1) return 'ayer';
+  return dias > 0 ? `en ${dias} días` : `hace ${-dias} días`;
+}
+
+/** "1 mensaje", "3 mensajes"; el plural por defecto agrega "s". */
+export function contar(n, singular, plural = `${singular}s`) {
+  return `${n} ${n === 1 ? singular : plural}`;
+}

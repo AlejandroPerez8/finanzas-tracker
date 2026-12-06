@@ -1,5 +1,66 @@
 # Cambios
 
+## 6.1.0
+### Seguridad
+- **Entrar con Face ID o huella** (Más > Seguridad, con el PIN activo). Usa WebAuthn: la llave
+  privada nunca sale del chip seguro del celular y la app verifica la firma, el desafío, el sitio y
+  que el equipo te haya reconocido. Si falla o lo cancelas, el PIN sigue abriendo la app.
+- **Correos falsos de "Bancolombia"**: el nombre visible del remitente se puede falsificar. El
+  script ahora exige un dominio del banco **con firma DKIM verificada por Gmail**; lo demás llega
+  como "Remitente no verificado", nunca se confirma solo y se marca en rojo al revisarlo.
+- **El token ya no puede viajar en la URL**: el script dejó de atender GET y la app dejó de intentarlo.
+- **La app se vuelve a bloquear** tras 2 minutos en segundo plano (en el iPhone la app instalada
+  sigue abierta; antes, quien tomara el teléfono la veía sin PIN).
+- **Freno a los PIN al azar**: tras 5 intentos fallidos hay que esperar 30 s, y la espera se
+  duplica con cada fallo (tope 15 min). Recargar la página no la borra.
+- **Antimarcos**: si otro sitio mete la app en un iframe (para engañarte al tocar o escribir el
+  PIN), la app no se muestra. GitHub Pages no permite la cabecera que lo haría.
+- GitHub Actions al día (Node 24, acciones fijadas por SHA, permisos de solo lectura, Dependabot
+  para acciones y npm). `npm audit` sin vulnerabilidades.
+
+### Lo que no llega por correo
+- **Programados** (Más > Programados): arriendo, débitos automáticos, suscripciones en la tarjeta o
+  el sueldo. Se registran solos cuando llega su día (al abrir la app); si el banco también envía
+  el correo, se une con el programado y no se cuenta doble. Se pueden pausar (al reanudar no se
+  cobran los meses en pausa) y los recurrentes detectados tienen un botón "Programar".
+- **Ajustar saldo** (Ahorro > abrir una cuenta): escribes el saldo que muestra el banco y la
+  diferencia queda como **Intereses** (a favor) o **Cobros bancarios** (4x1000, cuota de manejo).
+  Nueva categoría de ingreso "Intereses".
+
+### Ingesta
+- **Aviso si el script de Gmail deja de correr**: el script guarda la hora de su última pasada y
+  la app, si lleva más de una hora sin latido (permiso de Google vencido, activador borrado), lo
+  dice en Inicio y en Más > Ingesta, con qué revisar. Antes los movimientos simplemente dejaban de
+  llegar sin ningún aviso.
+
+### Copias de seguridad
+- **Arreglo importante**: la copia **cifrada** fallaba ("Maximum call stack size exceeded") con
+  unos 600 movimientos o más. Ahora funciona con copias de varios MB (probado con ~5.000).
+- **Recordatorio en Inicio** si nunca has hecho una copia o la última tiene más de 30 días
+  ("Más tarde" lo pospone 7 días). Diagnóstico muestra la fecha de la última copia.
+- La app pide al navegador **almacenamiento permanente**, para que no borre tus datos por espacio o
+  inactividad (Diagnóstico muestra si lo concedió).
+- Restaurar una copia ya no apaga tu PIN ni Face ID de este dispositivo.
+
+### Diseño y textos
+- Las opciones de encender/apagar de Ajustes (confirmar solo con confianza alta, guardar texto,
+  modo discreto) son interruptores, como el del recordatorio diario.
+- El análisis local del mes usa **tu meta de ahorro** (no un 10-20 % fijo), no calcula tasa de
+  ahorro en un mes sin ingresos y, si en promedio gastas más de lo que entra, lo dice en vez de
+  hablar de "capacidad de ahorro negativa".
+- La guía inicial usa el nivel de encabezado correcto (lectores de pantalla) y la lista de
+  reportes dice "sin ingresos" en vez de "0 % ahorro" cuando no hubo ingresos.
+- Fin de los "día(s)", "mensaje(s)" e "indicador(es)": "corte hoy", "límite de pago mañana",
+  "1 movimiento por revisar", "4 indicadores".
+
+### Interno
+- Prueba que exige que todo módulo esté en la caché offline del service worker.
+- Copias e instalación salen de `js/app.js` a `js/ui/copias.js` y `js/ui/instalar.js` (sin
+  `innerHTML`).
+- El script escribe los correos nuevos en lote (una lectura y una escritura de la hoja por pasada).
+- Las pruebas de humo (15 flujos en Chrome, ahora con programados y ajuste de saldo, ahora con copia cifrada grande, Face ID simulado, freno del PIN, bloqueo al volver y antimarcos)
+  corren también en GitHub Actions.
+
 ## 6.0.1
 - **Icono nuevo** en los verdes de la app (el anterior era morado sobre negro). Incluye versión
   adaptable (`maskable`) para que Android lo recorte sin borde blanco. El celular puede tardar en

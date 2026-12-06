@@ -10,8 +10,29 @@ export function exportable(datos) {
     delete copia.settings.ingesta.url;
   }
   delete copia.settings?.pinHash;
+  delete copia.settings?.pinSal;
   delete copia.settings?.apiKey;
+  // La llave de Face ID / huella pertenece a este dispositivo: en otro no serviría.
+  delete copia.settings?.biometria;
   return copia;
+}
+
+export const DIAS_RECORDAR_COPIA = 30;
+const MIN_MOVIMIENTOS_RECORDAR = 10;
+
+/**
+ * ¿Toca recordar una copia? Los datos solo viven en este dispositivo: perderlo o borrar el
+ * navegador sin copia es perderlo todo.
+ * @returns {null | {dias: number|null}} null si no hace falta; `dias` null = nunca se ha hecho.
+ */
+export function recordatorioCopia(datos, ahora = new Date()) {
+  if ((datos.transactions?.length ?? 0) < MIN_MOVIMIENTOS_RECORDAR) return null;
+  const pospuesto = datos.settings?.copiaPospuestaHasta;
+  if (pospuesto && new Date(pospuesto) > ahora) return null;
+  const ultima = datos.settings?.ultimaCopia;
+  if (!ultima) return { dias: null };
+  const dias = Math.floor((ahora - new Date(ultima)) / 86400000);
+  return dias >= DIAS_RECORDAR_COPIA ? { dias } : null;
 }
 
 /** Valida la forma mínima de una copia antes de reemplazar los datos. */
@@ -27,8 +48,24 @@ export function validarCopia(obj) {
   return obj;
 }
 
-const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
-const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+/**
+ * Bytes → Base64 por trozos. `String.fromCharCode(...bytes)` con todo el arreglo de una vez
+ * revienta la pila ("Maximum call stack size exceeded") desde unos 150 KB: con unos 600
+ * movimientos la copia cifrada ya no se podía generar.
+ */
+export function aBase64(bytes) {
+  const arreglo = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const TROZO = 0x8000;
+  let binario = '';
+  for (let i = 0; i < arreglo.length; i += TROZO) {
+    binario += String.fromCharCode.apply(null, arreglo.subarray(i, i + TROZO));
+  }
+  return btoa(binario);
+}
+
+export const deBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64 = aBase64;
+const deB64 = deBase64;
 
 async function derivarClave(clave, sal) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, [

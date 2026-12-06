@@ -17,6 +17,7 @@ export const CATEGORIAS_INGRESO = [
   'Salario',
   'Freelance',
   'Inversiones',
+  'Intereses',
   'Transferencias recibidas',
   'Otros ingresos',
 ];

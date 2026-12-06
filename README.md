@@ -12,7 +12,7 @@ PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin
 - **Análisis del mes**: cierre estimado del gasto, cada categoría frente a su promedio, próximos pagos de 30 días y evolución del patrimonio neto.
 - **Tema claro y oscuro**, tipografía e iconos propios: no pide nada a servidores externos.
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
-- Seguridad pensada desde el diseño: CSP estricta, PIN, modo discreto y copias de respaldo cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
+- Seguridad pensada desde el diseño: CSP estricta, PIN con **Face ID / huella**, modo discreto, verificación DKIM de los correos del banco y copias de respaldo cifradas con recordatorio. Ver [Seguridad](docs/SEGURIDAD.md).
 
 ## Capturas
 

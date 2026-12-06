@@ -1,0 +1,15 @@
+# Las actions van fijadas por SHA; Dependabot abre un PR cuando sale una versión nueva
+# (así no nos volvemos a quedar en Node 20 sin darnos cuenta). También vigila npm.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      desarrollo:
+        dependency-type: development

@@ -110,5 +110,7 @@ export function migrar(original) {
     datos.schemaVersion = v + 1;
   }
   datos.schemaVersion = VERSION_ACTUAL;
+  // Colecciones agregadas sin cambiar el esquema (opcionales y aditivas): 6.1 programados.
+  if (!Array.isArray(datos.programados)) datos.programados = [];
   return { datos, desde, hasta: VERSION_ACTUAL, migro: desde !== VERSION_ACTUAL };
 }

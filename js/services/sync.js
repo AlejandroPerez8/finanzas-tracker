@@ -65,38 +65,23 @@ export function crearCliente({
   if (!token || token.length < 32)
     throw new ErrorSync('token_invalido', false, 'El token debe tener al menos 32 caracteres');
 
-  // El token va en el cuerpo de un POST: en la URL quedaría en registros de servidores y proxies.
-  // Un Code.gs anterior a 5.2 solo acepta acciones por GET; se detecta una vez y se recuerda.
-  let usarGet = false;
+  // El token va SIEMPRE en el cuerpo de un POST: en la URL quedaría en registros de servidores y
+  // proxies. (Hasta 6.0 había un modo GET para scripts anteriores a 5.2; desde 6.1 ya no existe.)
+  const unaVez = (params) => peticion(params);
 
-  async function unaVez(params) {
-    try {
-      return await peticion(params, usarGet);
-    } catch (err) {
-      if (usarGet || err.codigo !== 'bad_request') throw err;
-      usarGet = true;
-      return peticion(params, true);
-    }
-  }
-
-  async function peticion(params, porGet) {
+  async function peticion(params) {
     const ctl = new AbortController();
     const reloj = setTimeout(() => ctl.abort(), timeoutMs);
     let res;
     try {
-      res = porGet
-        ? await hacerFetch(`${url}?${new URLSearchParams({ ...params, token })}`, {
-            redirect: 'follow',
-            signal: ctl.signal,
-          })
-        : await hacerFetch(url, {
-            method: 'POST',
-            // text/plain evita el preflight de CORS, que Apps Script no responde.
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ ...params, token }),
-            redirect: 'follow',
-            signal: ctl.signal,
-          });
+      res = await hacerFetch(url, {
+        method: 'POST',
+        // text/plain evita el preflight de CORS, que Apps Script no responde.
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...params, token }),
+        redirect: 'follow',
+        signal: ctl.signal,
+      });
     } catch (err) {
       throw new ErrorSync(
         err.name === 'AbortError' ? 'timeout' : 'red',
@@ -149,10 +134,40 @@ export function crearCliente({
       const json = await llamar({ action: 'pending', cursor: cursor ?? '', limit: String(limit) });
       if (!Array.isArray(json.items))
         throw new ErrorSync('respuesta_invalida', false, 'La lista de mensajes no es válida');
-      return { cursor: typeof json.cursor === 'string' ? json.cursor : cursor, items: json.items };
+      return {
+        cursor: typeof json.cursor === 'string' ? json.cursor : cursor,
+        items: json.items,
+        atrasoCapturaMin: atrasoCaptura(json),
+      };
     },
     ack: (ids) => llamar({ action: 'ack', ids: ids.join(',') }),
   };
+}
+
+/**
+ * Minutos desde la última pasada del disparador de Gmail, medidos con el reloj del script (sin
+ * depender de la hora del celular). null si el script es anterior a 6.1 o nunca ha corrido.
+ */
+export function atrasoCaptura({ serverTime, ultimaCaptura } = {}) {
+  const ahora = Date.parse(serverTime);
+  const ultima = Date.parse(ultimaCaptura);
+  if (!Number.isFinite(ahora) || !Number.isFinite(ultima)) return null;
+  return Math.max(0, Math.round((ahora - ultima) / 60000));
+}
+
+/** El disparador corre cada 10 minutos: una hora sin latido ya es una falla, no un retraso. */
+export const ATRASO_CAPTURA_ALERTA_MIN = 60;
+
+/** Aviso para mostrar, o null si la ingesta está apagada o el script va al día. */
+export function avisoCaptura(settings) {
+  const min = settings?.sync?.atrasoCapturaMin;
+  if (!settings?.ingesta?.activa || min == null || min < ATRASO_CAPTURA_ALERTA_MIN) return null;
+  const hace =
+    min < 120 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} días`;
+  return (
+    `El script de Gmail no revisa tu correo desde hace ${hace}: los movimientos del banco no están llegando. ` +
+    'En Apps Script, abre Activadores y revisa "capturarGmail" (si no está o falla, ejecuta "instalar").'
+  );
 }
 
 function mensajeError(codigo) {
@@ -162,6 +177,7 @@ function mensajeError(codigo) {
       rate_limited: 'Demasiadas consultas; se reintentará',
       bad_request: 'Petición rechazada',
       internal: 'Error interno del script',
+      use_post: 'El script pide POST: actualiza la app',
     }[codigo] ?? `Error del script: ${codigo}`
   );
 }
@@ -198,7 +214,8 @@ export async function sincronizar({
   await vaciarAcks(cliente, estado, guardar);
 
   for (let lote = 0; lote < maxLotes; lote++) {
-    const { items, cursor } = await cliente.pendientes(estado.cursor, limite);
+    const { items, cursor, atrasoCapturaMin } = await cliente.pendientes(estado.cursor, limite);
+    if (lote === 0) estado.atrasoCapturaMin = atrasoCapturaMin ?? null;
     if (!items.length) {
       estado.cursor = cursor ?? estado.cursor;
       break;
@@ -212,7 +229,14 @@ export async function sincronizar({
       }
       const { resultado } = procesarMensaje(
         datos,
-        { rowId: v.rowId, fuente: v.source, recibidoEn: v.receivedAt, textoRelevante: v.textoRelevante },
+        {
+          rowId: v.rowId,
+          fuente: v.source,
+          recibidoEn: v.receivedAt,
+          textoRelevante: v.textoRelevante,
+          // Desde 6.1 el script marca 'no_verificado' lo que no pasa dominio + DKIM.
+          remitenteVerificado: v.senderTag !== 'no_verificado',
+        },
         contexto,
       );
       porConfirmar.push(v.rowId);
