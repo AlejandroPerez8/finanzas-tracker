@@ -23,3 +23,8 @@
   // Chrome no deja que un iframe navegue la ventana de arriba sin un toque: solo se oculta.
   document.documentElement.style.display = 'none';
 })();
+
+/* Red de seguridad: si la app no termina de arrancar, el contenido no se queda oculto (ver styles.css). */
+setTimeout(function () {
+  document.documentElement.classList.add('app-lista');
+}, 3000);

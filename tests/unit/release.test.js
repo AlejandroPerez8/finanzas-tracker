@@ -5,6 +5,7 @@ import {
   prepararVersion,
   archivosAppShell,
   bloqueAppShell,
+  bloqueModulepreload,
   compararVersiones,
 } from '../../scripts/release.mjs';
 
@@ -29,6 +30,13 @@ test('release: APP_SHELL del service worker es justo lo que genera el script', (
   assert.ok(
     sw.includes(bloqueAppShell(archivosAppShell())),
     'APP_SHELL desactualizado: corre "npm run release -- <versión actual>"',
+  );
+});
+
+test('release: index.html precarga justo los módulos que existen', () => {
+  assert.ok(
+    leer('index.html').includes(bloqueModulepreload()),
+    'lista de modulepreload desactualizada: corre "npm run release -- <versión actual>"',
   );
 });
 

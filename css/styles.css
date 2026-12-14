@@ -735,3 +735,14 @@ button:disabled {
 .texto-alerta {
   color: var(--warn);
 }
+
+/* Antes de que corra la app solo se ve Inicio: si se pintaran todas las pestañas y luego se
+   ocultaran, la pantalla saltaría al abrir (Lighthouse medía CLS 0,33). */
+html:not(.pestanas-listas) [data-tab]:not([data-tab='inicio']) {
+  display: none !important;
+}
+/* Y el contenido de Inicio espera al primer pintado completo: si no, "Hoy" y el panel aparecen
+   encima del resumen y lo empujan hacia abajo. js/tema.js lo muestra igual a los 3 s si algo falla. */
+html:not(.app-lista) #principal {
+  visibility: hidden;
+}

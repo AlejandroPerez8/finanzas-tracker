@@ -3,6 +3,7 @@
  *   npm run release -- 6.3.0          (o --revisar para ver qué cambiaría sin escribir nada)
  *
  * 1. Cambia la versión en package.json, package-lock.json, service-worker.js y js/ui/panel.js.
+ *    También rehace en index.html la lista de módulos que se precargan.
  * 2. Rehace APP_SHELL del service worker a partir de los archivos reales (antes era a mano:
  *    un módulo nuevo que se olvidara dejaba la app rota sin conexión).
  * 3. Avisa si CHANGELOG.md no tiene la sección de esa versión.
@@ -43,6 +44,20 @@ export function bloqueAppShell(archivos) {
   return `const APP_SHELL = [\n${archivos.map((f) => `  '${f}',`).join('\n')}\n];`;
 }
 
+/**
+ * <link rel="modulepreload"> de todos los módulos: el navegador los pide en paralelo en vez de
+ * descubrirlos de a uno al leer cada import (en 4G lento eso eran varios viajes de ida y vuelta).
+ */
+export function bloqueModulepreload(raiz = RAIZ) {
+  const modulos = listar(raiz, 'js', (f) => f.endsWith('.js') && f !== 'js/tema.js' && f !== 'js/app.js');
+  return [
+    '<!-- modulepreload: lo escribe "npm run release" -->',
+    ...modulos.map((f) => `<link rel="modulepreload" href="./${f}">`),
+    '<!-- /modulepreload -->',
+  ].join('\n');
+}
+const RE_MODULEPRELOAD = /<!-- modulepreload: [^>]*-->[\s\S]*?<!-- \/modulepreload -->/;
+
 export function compararVersiones(a, b) {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
@@ -70,6 +85,9 @@ export function prepararVersion(version, raiz = RAIZ) {
   cambios['service-worker.js'] = sw
     .replace(/const VERSION = '[^']+';/, `const VERSION = '${version}';`)
     .replace(/const APP_SHELL = \[[\s\S]*?\];/, bloqueAppShell(archivosAppShell(raiz)));
+  const html = leer(raiz, 'index.html');
+  if (!RE_MODULEPRELOAD.test(html)) throw new Error('No encontré el bloque modulepreload en index.html');
+  cambios['index.html'] = html.replace(RE_MODULEPRELOAD, bloqueModulepreload(raiz));
   cambios['js/ui/panel.js'] = leer(raiz, 'js/ui/panel.js').replace(
     /export const VERSION_APP = '[^']+';/,
     `export const VERSION_APP = '${version}';`,

@@ -2445,7 +2445,7 @@ function renderAll() {
     uid,
     descargar,
   });
-  renderAll();
+  // iniciarInterfaz ya hizo el primer pintado completo y mostró el contenido.
   activarCombobox();
   setInterval(renderWheelAndHeader, 60000);
 })();
