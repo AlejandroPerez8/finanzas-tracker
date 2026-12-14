@@ -33,7 +33,7 @@ import {
   alternarProgramado,
 } from '../domain/programados.js';
 
-export const VERSION_APP = '6.2.1';
+export const VERSION_APP = '6.3.0';
 // PBKDF2-SHA256: 600.000 iteraciones (OWASP 2023). Los PIN creados antes de 6.2 usan 200.000 y se
 // rehacen con la cifra nueva la próxima vez que se escriben bien.
 const ITERACIONES_PIN = 600000;

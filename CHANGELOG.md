@@ -1,5 +1,8 @@
 # Cambios
 
+## 6.3.0
+(en construcción)
+
 ## 6.2.1
 ### Entrar con huella (Android)
 - **El botón dice "huella" en Android, no "huella o rostro"**. Android solo deja usar llaves de
