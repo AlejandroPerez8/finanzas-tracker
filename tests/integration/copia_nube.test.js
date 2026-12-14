@@ -14,6 +14,9 @@ import {
   nombreCopia,
   nombreValido,
   DIAS_COPIA_NUBE,
+  tocaVerificar,
+  verificarUltimaCopia,
+  DIAS_VERIFICACION,
 } from '../../js/services/copia_nube.js';
 
 const FRASE = 'mi frase larga de prueba';
@@ -98,4 +101,33 @@ test('copia en la nube: el script solo conserva las 4 más recientes', async (t)
     lista.map((c) => c.nombre.slice(9, 19)),
     ['2026-11-29', '2026-11-22', '2026-11-15', '2026-11-08'],
   );
+});
+
+test('copia en la nube: verificación mensual sin tocar los datos', async (t) => {
+  const { estado, datos, cliente } = await escenario(t);
+  const ahora = new Date('2026-12-14T15:00:00Z');
+  assert.equal(tocaVerificar(datos.settings, ahora), false, 'sin copia no hay qué revisar');
+  await assert.rejects(verificarUltimaCopia({ cliente, datos, ahora }), /No hay ninguna copia/);
+  await subirCopia({ cliente, datos, ahora });
+  assert.equal(tocaVerificar(datos.settings, ahora), true, 'la primera copia se revisa enseguida');
+
+  const antes = JSON.stringify(datos.transactions);
+  const v = await verificarUltimaCopia({ cliente, datos, ahora });
+  assert.deepEqual(
+    { nombre: v.nombre, movimientos: v.movimientos, cuentas: v.cuentas },
+    { nombre: 'finanzas-2026-12-14.cifrado.json', movimientos: 1, cuentas: 1 },
+  );
+  assert.equal(JSON.stringify(datos.transactions), antes, 'no cambia nada');
+  assert.equal(tocaVerificar(datos.settings, new Date(+ahora + (DIAS_VERIFICACION - 1) * 86400000)), false);
+  assert.equal(tocaVerificar(datos.settings, new Date(+ahora + DIAS_VERIFICACION * 86400000)), true);
+
+  // Una copia dañada en la hoja se detecta y no se marca como verificada.
+  const paquete = JSON.parse(estado.copias[0].contenido);
+  paquete.datos = paquete.datos.slice(0, -8) + 'AAAAAAAA';
+  estado.copias[0].contenido = JSON.stringify(paquete);
+  await assert.rejects(
+    verificarUltimaCopia({ cliente, datos, ahora: new Date(+ahora + 1000) }),
+    /Clave incorrecta/,
+  );
+  assert.equal(datos.settings.copiaNube.verificada.fecha, ahora.toISOString(), 'conserva la última buena');
 });

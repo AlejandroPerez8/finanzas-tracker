@@ -1013,6 +1013,16 @@ prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro c
   assert.ok(!guardado.includes('Cuenta Secreta Nube') && !guardado.includes('777000'), 'llega cifrada');
   const d = await datos(p);
   assert.ok(d.settings.copiaNube.ultima && d.settings.ultimaCopia, 'anota la fecha');
+  // Justo después de la primera copia la app la baja y comprueba que se abre.
+  await p.waitForSelector('#vistaCopiaNube >> text=Última copia verificada');
+  assert.equal((await datos(p)).settings.copiaNube.verificada.cuentas, 1);
+  // Si la copia guardada se daña, "Verificar" lo dice.
+  const paquete = JSON.parse(estado.copias[0].contenido);
+  paquete.datos = paquete.datos.slice(0, -8) + 'AAAAAAAA';
+  estado.copias[0].contenido = JSON.stringify(paquete);
+  await p.click('#verificarCopiaNube');
+  await p.waitForSelector('#vistaCopiaNube [role=alert] >> text=No se pudo abrir la última copia');
+  estado.copias[0].contenido = guardado;
   await contexto.close();
 
   // "Otro celular": navegador limpio, sin la frase guardada.

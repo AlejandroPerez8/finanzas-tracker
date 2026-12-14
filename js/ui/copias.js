@@ -20,6 +20,8 @@ import {
   listarCopias,
   bajarCopia,
   tocaCopiaNube,
+  tocaVerificar,
+  verificarUltimaCopia,
   validarFrase,
   MIN_FRASE,
   DIAS_COPIA_NUBE,
@@ -131,13 +133,41 @@ export function crearCopiasUI(ctx) {
     }
   }
 
-  /** Copia semanal sin preguntar, si toca y hay conexión. */
-  function copiaAutomatica() {
+  let verificando = false;
+  /** Baja la última copia y comprueba que se abre con la frase, sin tocar los datos. */
+  async function verificarNube({ manual = false } = {}) {
+    const datos = ctx.datos();
+    if (verificando || subiendo) return;
+    verificando = true;
+    try {
+      const v = await verificarUltimaCopia({ cliente: clienteNube(), datos });
+      registrar(datos.log, 'info', `Copia verificada: ${v.nombre} (${v.movimientos} movimientos)`);
+      if (manual) ctx.toast(`La copia se abre bien: ${v.movimientos} movimientos`);
+    } catch (err) {
+      const conf = (datos.settings.copiaNube ??= {});
+      conf.errorVerificacion = explicar(err);
+      conf.intentoVerificacion = new Date().toISOString();
+      registrar(datos.log, 'error', `Verificación de la copia: ${conf.errorVerificacion}`);
+      if (manual) ctx.toast(conf.errorVerificacion);
+    } finally {
+      verificando = false;
+      await ctx.guardar().catch(() => {});
+      ctx.renderAll();
+    }
+  }
+
+  const esperandoTrasFallo = (error, intento) =>
+    error && Date.now() - Date.parse(intento ?? '') < ESPERA_TRAS_FALLO_MS;
+
+  /** Copia semanal y revisión mensual, sin preguntar, si toca y hay conexión. */
+  async function copiaAutomatica() {
     const settings = ctx.datos().settings;
-    if (navigator.onLine === false || !tocaCopiaNube(settings)) return;
-    const intento = Date.parse(settings.copiaNube.ultimoIntento ?? '');
-    if (settings.copiaNube.ultimoError && Date.now() - intento < ESPERA_TRAS_FALLO_MS) return;
-    copiarANube();
+    if (navigator.onLine === false || !settings.copiaNube) return;
+    const conf = settings.copiaNube;
+    if (tocaCopiaNube(settings) && !esperandoTrasFallo(conf.ultimoError, conf.ultimoIntento))
+      await copiarANube();
+    if (tocaVerificar(settings) && !esperandoTrasFallo(conf.errorVerificacion, conf.intentoVerificacion))
+      await verificarNube();
   }
 
   const fechaCorta = (iso) =>
@@ -197,6 +227,21 @@ export function crearCopiasUI(ctx) {
       ctx.renderAll();
       if (primera) copiaAutomatica();
     });
+    const verificacion = !conf.ultima
+      ? null
+      : conf.errorVerificacion
+        ? h(
+            'p',
+            { class: 'desc texto-alerta', role: 'alert' },
+            `No se pudo abrir la última copia: ${conf.errorVerificacion}. Haz una copia nueva y descarga también una copia en archivo.`,
+          )
+        : conf.verificada
+          ? h(
+              'p',
+              { class: 'desc' },
+              `✓ Última copia verificada: ${fechaCorta(conf.verificada.fecha)} (se abre bien, ${conf.verificada.movimientos} movimientos).`,
+            )
+          : null;
     const estado = conf.ultimoError
       ? h('p', { class: 'desc texto-alerta', role: 'alert' }, `La última copia falló: ${conf.ultimoError}`)
       : h(
@@ -255,7 +300,12 @@ export function crearCopiasUI(ctx) {
       : null;
     montar(
       caja,
-      h('div', { class: 'settings-row sin-borde-inferior' }, h('div', {}, titulo, estado), interruptor),
+      h(
+        'div',
+        { class: 'settings-row sin-borde-inferior' },
+        h('div', {}, titulo, estado, verificacion),
+        interruptor,
+      ),
       conf.frase
         ? null
         : h(
@@ -279,6 +329,17 @@ export function crearCopiasUI(ctx) {
             )
           : null,
         h('button', { class: 'btn-ghost flex-uno', onclick: abrirLista }, 'Ver copias guardadas'),
+        conf.frase && conf.ultima
+          ? h(
+              'button',
+              {
+                class: 'btn-ghost flex-uno',
+                id: 'verificarCopiaNube',
+                onclick: accion(() => verificarNube({ manual: true })),
+              },
+              verificando ? 'Revisando…' : 'Verificar',
+            )
+          : null,
         conf.frase
           ? h(
               'button',
