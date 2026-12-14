@@ -232,7 +232,42 @@ export function crearCopiasUI(ctx) {
             ? `Te llega un correo a 7 días, 1 día y el mismo día. ${proximos.length ? `Próximo: ${proximos[0].nombre}, ${fechaCorta(`${proximos[0].fecha}T12:00:00-05:00`)}.` : 'Ahora no tienes CDT por vencer.'} Al script solo van el nombre y la fecha, nunca montos.`
             : 'Tu script de Google te escribe cuando un CDT está por vencer, aunque no abras la app.',
         );
-    montar(caja, h('div', {}, h('div', { class: 'lbl' }, 'Avisos de CDT por correo'), desc), interruptor);
+    const probar = accion(async () => {
+      let r;
+      try {
+        r = await crearCliente({
+          ...ctx.datos().settings.ingesta,
+          timeoutMs: 30000,
+          reintentos: 0,
+        }).avisoPrueba();
+      } catch (err) {
+        if (err?.codigo === 'rate_limited')
+          throw new Error('Ya enviaste un correo de prueba hace poco: espera 5 minutos');
+        if (err?.codigo === 'not_found')
+          throw new Error(
+            'El script no encontró tu correo: agrega la propiedad CORREO_AVISOS (guía de ingesta, 5c)',
+          );
+        throw new Error(explicar(err));
+      }
+      ctx.toast(`Correo de prueba enviado a ${r.para}. Si no llega en unos minutos, revisa spam.`);
+    });
+    montar(
+      caja,
+      h(
+        'div',
+        {},
+        h('div', { class: 'lbl' }, 'Avisos de CDT por correo'),
+        desc,
+        a.activos
+          ? h(
+              'button',
+              { class: 'btn-mini margen-arriba-chico', id: 'avisoPruebaBtn', onclick: probar },
+              'Enviar correo de prueba',
+            )
+          : null,
+      ),
+      interruptor,
+    );
     if (a.activos) programarAvisos();
   }
 

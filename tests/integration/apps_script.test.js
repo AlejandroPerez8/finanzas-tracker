@@ -369,3 +369,19 @@ test('Apps Script: avisos de CDT a 7 días, 1 día y el mismo día, una sola vez
     'lista vacía apaga los avisos',
   );
 });
+
+test('Apps Script: correo de prueba de los avisos, enmascarado y uno cada 5 minutos', () => {
+  const s = cargarScript();
+  const r = s.post({ action: 'avisos_prueba' });
+  assert.equal(r.ok, true);
+  assert.equal(r.para, 'y***@ejemplo.com');
+  assert.equal(s.enviados.length, 1);
+  assert.equal(s.enviados[0].para, 'yo@ejemplo.com');
+  assert.match(s.enviados[0].asunto, /correo de prueba/);
+  assert.equal(
+    s.post({ action: 'avisos_prueba' }).error,
+    'rate_limited',
+    'no se puede usar para mandar correos en serie',
+  );
+  assert.equal(s.enviados.length, 1);
+});
