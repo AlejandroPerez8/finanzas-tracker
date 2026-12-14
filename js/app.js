@@ -19,7 +19,8 @@ import { metaAhorro } from './domain/salud.js';
 import { ajusteDeSaldo } from './domain/programados.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
-import { iconoHtml } from './ui/iconos.js';
+import { icono } from './ui/iconos.js';
+import { h, s as svgEl, montar } from './ui/dom.js';
 
 
   const EXPENSE_CATEGORIES = CATEGORIAS_GASTO;
@@ -175,9 +176,32 @@ import { iconoHtml } from './ui/iconos.js';
   function investmentExtra(inv){ return targetBalanceRaw('investment', inv.id); }
   function investmentTotal(inv){ return (Number(inv.amount)||0) + investmentExtra(inv); }
 
-  function accountTransferOptions(){
-    return data.accounts.map(a=>`<option value="${escapeAttr(a.id)}">${escapeAttr(a.name)}</option>`).join('');
+  // Todo se arma con nodos (js/ui/dom.js): ningún dato del usuario pasa por innerHTML.
+  const opcion = (value, texto, selected=false)=>h('option', { value, selected }, texto);
+  const opcionesCuentas = (seleccionada)=>data.accounts.map(a=>opcion(a.id, a.name, a.id===seleccionada));
+  const vacioTexto = (texto, extra='')=>h('div', { class: `empty${extra ? ' '+extra : ''}` }, texto);
+  const botonMini = (nombreIcono, texto, props={})=>
+    h('button', { ...props, class: `btn-mini${props.class ? ' '+props.class : ''}` }, icono(nombreIcono), texto);
+  const conMonto = (texto)=>h('b', { class: 'monto' }, texto);
+
+  /** Abonar/retirar entre una cuenta y un bolsillo, meta o CDT. */
+  function filaTraslado({ tipo, id, paso, textoAbono='Abonar', avisoAbono='Abono registrado' }){
+    const cuenta = h('select', { class: 'mini-acc-select', 'aria-label': 'Cuenta de origen o destino' }, opcionesCuentas());
+    const monto = h('input', { type: 'number', class: 'mini-amt-input', placeholder: 'Monto', 'aria-label': 'Monto a abonar o retirar', min: '0', step: String(paso) });
+    const mover = (fn, aviso)=>async ()=>{
+      const amt = aEntero(parseFloat(monto.value));
+      if(!amt || amt<=0) return;
+      const ok = await fn(cuenta.value, amt, tipo, id);
+      if(ok){ showToast(aviso); renderAll(); }
+    };
+    return h('div', { class: 'mini-transfer-row' },
+      cuenta, monto,
+      h('button', { class: 'btn-accent mini-abono-btn', onclick: mover(handleAbono, avisoAbono) }, textoAbono),
+      h('button', { class: 'btn-ghost mini-retiro-btn', onclick: mover(handleRetiro, 'Retiro registrado') }, 'Retirar'));
   }
+
+  /** Un ancho o posición en % vía CSSOM (la CSP no permite el atributo style). */
+  const conEstilo = (el, prop, valor)=>{ el.style.setProperty(prop, valor); return el; };
 
   function deleteTransaction(t){
     if(t.transferencia_id){
@@ -208,34 +232,29 @@ import { iconoHtml } from './ui/iconos.js';
     const usedExpense = data.transactions.filter(t=>t.type==='expense').map(t=>t.category).filter(Boolean);
     const incomeCats = [...new Set([...INCOME_CATEGORIES, ...usedIncome])];
     const expenseCats = [...new Set([...EXPENSE_CATEGORIES, ...usedExpense])];
-    document.getElementById('incomeCategoryList').innerHTML = incomeCats.map(c=>`<option value="${escapeAttr(c)}">`).join('');
-    document.getElementById('expenseCategoryList').innerHTML = expenseCats.map(c=>`<option value="${escapeAttr(c)}">`).join('');
+    montar('incomeCategoryList', incomeCats.map(c=>h('option', { value: c })));
+    montar('expenseCategoryList', expenseCats.map(c=>h('option', { value: c })));
     const txCat = document.getElementById('txCategory');
     if(txCat) txCat.setAttribute('list', currentTxType==='income' ? 'incomeCategoryList' : 'expenseCategoryList');
   }
   function populatePocketAccountSelect(){
     const sel = document.getElementById('pocketAccount');
     if(!sel) return;
-    if(data.accounts.length===0){
-      sel.innerHTML = '<option value="">Sin cuenta</option>';
-      return;
-    }
-    sel.innerHTML = data.accounts.map(a=>`<option value="${escapeAttr(a.id)}">${escapeAttr(a.name)}</option>`).join('');
+    montar(sel, data.accounts.length ? opcionesCuentas() : opcion('', 'Sin cuenta'));
   }
 
   function populateAccountSelect(){
     const sel = document.getElementById('txAccount');
     const valor = sel.value;
-    const tarjetas = data.tarjetas.filter(t=>t.estado!=='cerrada').map(t=>`<option value="tarjeta:${escapeAttr(t.id)}">Tarjeta ${escapeAttr(t.alias)}</option>`).join('');
-    const cuentas = data.accounts.map(a=>`<option value="${escapeAttr(a.id)}">${escapeAttr(a.name)}</option>`).join('');
+    const tarjetas = data.tarjetas.filter(t=>t.estado!=='cerrada').map(t=>opcion(`tarjeta:${t.id}`, `Tarjeta ${t.alias}`));
     // Un traslado sale de una cuenta propia; un gasto también puede ir a una tarjeta.
-    sel.innerHTML = currentTxType==='transfer'
-      ? '<option value="">Cuenta de origen</option>' + cuentas
-      : '<option value="">Sin cuenta</option>' + cuentas + tarjetas;
+    montar(sel, currentTxType==='transfer'
+      ? [opcion('', 'Cuenta de origen'), opcionesCuentas()]
+      : [opcion('', 'Sin cuenta'), opcionesCuentas(), tarjetas]);
     if([...sel.options].some(o=>o.value===valor)) sel.value = valor;
     const destino = document.getElementById('txDestino');
     const valorDestino = destino.value;
-    destino.innerHTML = '<option value="">Cuenta de destino</option>' + cuentas;
+    montar(destino, opcion('', 'Cuenta de destino'), opcionesCuentas());
     if([...destino.options].some(o=>o.value===valorDestino)) destino.value = valorDestino;
   }
 
@@ -287,9 +306,6 @@ import { iconoHtml } from './ui/iconos.js';
   });
 
   // ---- Edición genérica (cuentas, bolsillos, metas, CDT) ----
-  function escapeAttr(str){
-    return String(str==null?'':str).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  }
   let editModalState = null;
 
   function closeEditModal(){
@@ -302,86 +318,104 @@ import { iconoHtml } from './ui/iconos.js';
     if(e.target.id==='editModalOverlay') closeEditModal();
   });
 
+  /** Campo del formulario de edición: etiqueta + control. */
+  const campoModal = (etiqueta, control, props={})=>h('div', { class: 'modal-field', ...props }, h('label', { for: control.id || null }, etiqueta), control);
+  const entrada = (id, props={})=>h('input', { id, ...props });
+  const casilla = (clase, value, checked, texto)=>h('label', {}, h('input', { type: 'checkbox', class: clase, value, checked }), ' ', texto);
+
   function openEditModal(type, id){
     editModalState = { type, id };
     const titleEl = document.getElementById('editModalTitle');
     const fieldsEl = document.getElementById('editModalFields');
+    let campos = null;
 
     if(type==='account'){
       const acc = data.accounts.find(a=>a.id===id); if(!acc) return;
       titleEl.textContent = 'Editar cuenta';
       const opts = ['Ahorros','Corriente','Efectivo','Digital'];
-      fieldsEl.innerHTML = `
-        <div class="modal-field"><label>Nombre</label><input type="text" id="editAccName" value="${escapeAttr(acc.name)}"></div>
-        <div class="modal-field"><label>Tipo</label><select id="editAccType">
-          ${opts.map(o=>`<option value="${o}" ${acc.type===o?'selected':''}>${o==='Digital'?'Billetera digital':o}</option>`).join('')}
-        </select></div>
-        <div class="modal-field"><label>Saldo inicial (COP)</label><input type="number" id="editAccBalance" value="${acc.startBalance||0}" min="0" step="1000"></div>
-        <div class="modal-field"><label>Últimos 4 dígitos de la cuenta</label><input type="text" inputmode="numeric" maxlength="4" id="editAccUltimos4" value="${escapeAttr(acc.ultimos4||'')}"></div>
-        <div class="modal-field"><label>Últimos 4 de la tarjeta débito (T.Deb, para compras y retiros)</label><input type="text" inputmode="numeric" maxlength="4" id="editAccUltimos4Debito" value="${escapeAttr(acc.ultimos4Debito||'')}"></div>`;
+      campos = [
+        campoModal('Nombre', entrada('editAccName', { type: 'text', value: acc.name })),
+        campoModal('Tipo', h('select', { id: 'editAccType' }, opts.map(o=>opcion(o, o==='Digital' ? 'Billetera digital' : o, acc.type===o)))),
+        campoModal('Saldo inicial (COP)', entrada('editAccBalance', { type: 'number', value: String(acc.startBalance||0), min: '0', step: '1000' })),
+        campoModal('Últimos 4 dígitos de la cuenta', entrada('editAccUltimos4', { type: 'text', inputmode: 'numeric', maxlength: '4', value: acc.ultimos4||'' })),
+        campoModal('Últimos 4 de la tarjeta débito (T.Deb, para compras y retiros)', entrada('editAccUltimos4Debito', { type: 'text', inputmode: 'numeric', maxlength: '4', value: acc.ultimos4Debito||'' })),
+      ];
 
     } else if(type==='pocket'){
       const p = data.pockets.find(x=>x.id===id); if(!p) return;
       titleEl.textContent = 'Editar bolsillo';
-      const accOptions = data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${p.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('');
-      fieldsEl.innerHTML = `
-        <div class="modal-field"><label>Nombre</label><input type="text" id="editPocketName" value="${escapeAttr(p.name)}"></div>
-        <div class="modal-field"><label>Cuenta asociada</label><select id="editPocketAccount"><option value="">Sin asociar</option>${accOptions}</select></div>
-        <div class="modal-field"><label>Saldo inicial (COP) — antes de abonos/retiros registrados</label><input type="number" id="editPocketBalance" value="${p.startBalance||0}" min="0" step="1000"></div>`;
+      campos = [
+        campoModal('Nombre', entrada('editPocketName', { type: 'text', value: p.name })),
+        campoModal('Cuenta asociada', h('select', { id: 'editPocketAccount' }, opcion('', 'Sin asociar'), opcionesCuentas(p.accountId))),
+        campoModal('Saldo inicial (COP) — antes de abonos/retiros registrados', entrada('editPocketBalance', { type: 'number', value: String(p.startBalance||0), min: '0', step: '1000' })),
+      ];
 
     } else if(type==='goal'){
       const g = data.goals.find(x=>x.id===id); if(!g) return;
       titleEl.textContent = 'Editar meta';
-      const pocketOpts = data.pockets.map(p=>`<label><input type="checkbox" class="edit-goal-pocket-check" value="${escapeAttr(p.id)}" ${(g.pocketIds||[]).includes(p.id)?'checked':''}> ${escapeAttr(p.name)} — ${formatCOP(pocketBalance(p))}</label>`).join('') || '<div class="empty vacio-compacto">No hay bolsillos creados.</div>';
-      const invOpts = data.investments.map(i=>`<label><input type="checkbox" class="edit-goal-investment-check" value="${escapeAttr(i.id)}" ${(g.investmentIds||[]).includes(i.id)?'checked':''}> ${escapeAttr(i.entity)} — ${formatCOP(investmentTotal(i))}</label>`).join('') || '<div class="empty vacio-compacto">No hay CDT registrados.</div>';
-      fieldsEl.innerHTML = `
-        <div class="modal-field"><label>Nombre</label><input type="text" id="editGoalName" value="${escapeAttr(g.name)}"></div>
-        <div class="modal-field"><label>Monto objetivo (COP)</label><input type="number" id="editGoalTarget" value="${g.target}" min="0" step="10000"></div>
-        <div class="modal-field"><label>Fecha objetivo</label><input type="date" id="editGoalDate" value="${g.targetDate||''}"></div>
-        <div class="modal-field goal-source-box">
-          <div class="goal-source-title">¿Qué dinero cuenta para esta meta?</div>
-          <label><input type="checkbox" id="editGoalIncludeContributions" ${g.includeContributions!==false?'checked':''}> Abonos manuales</label>
-          <div class="goal-source-subtitle">Bolsillos</div>
-          <div>${pocketOpts}</div>
-          <div class="goal-source-subtitle">CDT</div>
-          <div>${invOpts}</div>
-        </div>`;
+      const pocketOpts = data.pockets.length
+        ? data.pockets.map(p=>casilla('edit-goal-pocket-check', p.id, (g.pocketIds||[]).includes(p.id), `${p.name} — ${formatCOP(pocketBalance(p))}`))
+        : vacioTexto('No hay bolsillos creados.', 'vacio-compacto');
+      const invOpts = data.investments.length
+        ? data.investments.map(i=>casilla('edit-goal-investment-check', i.id, (g.investmentIds||[]).includes(i.id), `${i.entity} — ${formatCOP(investmentTotal(i))}`))
+        : vacioTexto('No hay CDT registrados.', 'vacio-compacto');
+      campos = [
+        campoModal('Nombre', entrada('editGoalName', { type: 'text', value: g.name })),
+        campoModal('Monto objetivo (COP)', entrada('editGoalTarget', { type: 'number', value: String(g.target), min: '0', step: '10000' })),
+        campoModal('Fecha objetivo', entrada('editGoalDate', { type: 'date', value: g.targetDate||'' })),
+        h('div', { class: 'modal-field goal-source-box' },
+          h('div', { class: 'goal-source-title' }, '¿Qué dinero cuenta para esta meta?'),
+          h('label', {}, h('input', { type: 'checkbox', id: 'editGoalIncludeContributions', checked: g.includeContributions!==false }), ' Abonos manuales'),
+          h('div', { class: 'goal-source-subtitle' }, 'Bolsillos'),
+          h('div', {}, pocketOpts),
+          h('div', { class: 'goal-source-subtitle' }, 'CDT'),
+          h('div', {}, invOpts)),
+      ];
 
     } else if(type==='investment'){
       const inv = data.investments.find(x=>x.id===id); if(!inv) return;
       titleEl.textContent = 'Editar CDT';
-      fieldsEl.innerHTML = `
-        <div class="modal-field"><label>Entidad</label><input type="text" id="editInvEntity" value="${escapeAttr(inv.entity)}"></div>
-        <div class="modal-field"><label>Monto invertido (COP)</label><input type="number" id="editInvAmount" value="${inv.amount}" min="0" step="10000"></div>
-        <div class="modal-field"><label>Tasa EA (%)</label><input type="number" id="editInvRate" value="${inv.rate}" min="0" step="0.01"></div>
-        <div class="modal-field"><label>Plazo (meses)</label><input type="number" id="editInvTerm" value="${inv.termMonths}" min="1" step="1"></div>
-        <div class="modal-field"><label>Fecha de apertura</label><input type="date" id="editInvStart" value="${inv.startDate}"></div>`;
+      campos = [
+        campoModal('Entidad', entrada('editInvEntity', { type: 'text', value: inv.entity })),
+        campoModal('Monto invertido (COP)', entrada('editInvAmount', { type: 'number', value: String(inv.amount), min: '0', step: '10000' })),
+        campoModal('Tasa EA (%)', entrada('editInvRate', { type: 'number', value: String(inv.rate), min: '0', step: '0.01' })),
+        campoModal('Plazo (meses)', entrada('editInvTerm', { type: 'number', value: String(inv.termMonths), min: '1', step: '1' })),
+        campoModal('Fecha de apertura', entrada('editInvStart', { type: 'date', value: inv.startDate })),
+      ];
 
     } else if(type==='transaction'){
       const t = data.transactions.find(x=>x.id===id); if(!t) return;
+      const nota = ()=>campoModal('Nota', h('textarea', { id: 'editTxNote' }, t.note||''));
+      const montoFecha = ()=>[
+        campoModal('Monto (COP)', entrada('editTxAmount', { type: 'number', value: String(t.amount), min: '0', step: '1000' })),
+      ];
       if(t.type==='income' || t.type==='expense'){
         titleEl.textContent = t.type==='income' ? 'Editar ingreso' : 'Editar gasto';
         const listId = t.type==='income' ? 'incomeCategoryList' : 'expenseCategoryList';
-        const accOptions = '<option value="">Sin cuenta asociada</option>' + data.accounts.map(a=>`<option value="${escapeAttr(a.id)}" ${t.accountId===a.id?'selected':''}>${escapeAttr(a.name)}</option>`).join('');
-        fieldsEl.innerHTML = `
-          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${t.amount}" min="0" step="1000"></div>
-          <div class="modal-field"><label>Categoría</label><input type="text" id="editTxCategory" list="${listId}" value="${escapeAttr(t.category||'')}"></div>
-          <div class="modal-field"><label>Comercio</label><input type="text" id="editTxComercio" value="${escapeAttr(t.comercio||'')}" autocomplete="off"></div>
-          <div class="modal-field"><label>Cuenta</label><select id="editTxAccount">${accOptions}</select></div>
-          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${t.date}"></div>
-          <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
+        campos = [
+          ...montoFecha(),
+          campoModal('Categoría', entrada('editTxCategory', { type: 'text', list: listId, value: t.category||'' })),
+          campoModal('Comercio', entrada('editTxComercio', { type: 'text', value: t.comercio||'', autocomplete: 'off' })),
+          campoModal('Cuenta', h('select', { id: 'editTxAccount' }, opcion('', 'Sin cuenta asociada'), opcionesCuentas(t.accountId))),
+          campoModal('Fecha', entrada('editTxDate', { type: 'date', value: t.date })),
+          nota(),
+        ];
       } else {
         const isAbono = t.type==='transfer_in';
         const esRecurso = t.type==='transfer_in' || t.type==='withdraw_out';
         titleEl.textContent = esRecurso ? (isAbono ? 'Editar abono' : 'Editar retiro') : 'Editar movimiento';
-        fieldsEl.innerHTML = `
-          <div class="modal-field" ${esRecurso?'':'hidden'}><label>${isAbono?'Destino':'Origen del retiro'}</label><div class="texto-no-editable">${escapeAttr(targetLabel(t.targetType, t.targetId))} (no editable)</div></div>
-          <div class="modal-field"><label>Monto (COP)</label><input type="number" id="editTxAmount" value="${t.amount}" min="0" step="1000"></div>
-          <div class="modal-field"><label>Fecha</label><input type="date" id="editTxDate" value="${t.date}"></div>
-          <div class="modal-field"><label>Nota</label><textarea id="editTxNote">${escapeAttr(t.note||'')}</textarea></div>`;
+        campos = [
+          h('div', { class: 'modal-field', hidden: !esRecurso },
+            h('label', {}, isAbono ? 'Destino' : 'Origen del retiro'),
+            h('div', { class: 'texto-no-editable' }, `${targetLabel(t.targetType, t.targetId)} (no editable)`)),
+          ...montoFecha(),
+          campoModal('Fecha', entrada('editTxDate', { type: 'date', value: t.date })),
+          nota(),
+        ];
       }
     }
-
+    if(!campos) return;
+    montar(fieldsEl, campos);
     document.getElementById('editModalOverlay').classList.add('show');
   }
 
@@ -467,59 +501,45 @@ import { iconoHtml } from './ui/iconos.js';
   function renderAccounts(){
     const listEl = document.getElementById('accountsList');
     if(data.accounts.length===0){
-      listEl.innerHTML = '<div class="empty">Agrega tus cuentas para ver tu saldo total consolidado.</div>';
+      montar(listEl, vacioTexto('Agrega tus cuentas para ver tu saldo total consolidado.'));
     } else {
-      listEl.innerHTML = data.accounts.map(a=>{
+      montar(listEl, data.accounts.map(a=>{
         const bal = accountBalance(a);
         const digitos = [a.ultimos4 && `cuenta *${a.ultimos4}`, a.ultimos4Debito && `débito *${a.ultimos4Debito}`].filter(Boolean).join(' · ');
-        return `<details class="fila acc-row" data-acc="${escapeAttr(a.id)}">
-          <summary>
-            <span class="avatar">${iconoHtml(ICONO_CUENTA[a.tipo] ?? 'banco')}</span>
-            <span class="info"><span class="name">${escapeAttr(a.name)}</span><span class="meta">${escapeAttr(a.type==='Digital' ? 'Billetera digital' : a.type)}</span></span>
-            <span class="bal monto">${formatCOP(bal)}</span>
-          </summary>
-          <div class="fila-cuerpo">
-            <div class="fila-detalle">${digitos ? escapeAttr(digitos) : 'Sin dígitos registrados: agrégalos para que los correos del banco se asocien solos.'}</div>
-            <div class="ajuste-saldo">
-              <label class="campo"><span class="campo-etiqueta">Saldo que muestra el banco</span><input type="number" inputmode="numeric" step="1" class="aj-real" placeholder="${escapeAttr(String(bal))}"></label>
-              <button class="btn-mini aj-btn">Ajustar saldo</button>
-              <p class="nota">Lo que no llega por correo (intereses, 4x1000, cuota de manejo) queda como un movimiento por la diferencia.</p>
-            </div>
-            <div class="fila-acciones">
-              <button class="btn-mini acc-edit-btn">${iconoHtml('editar')}Editar</button>
-              <button class="btn-mini peligro acc-del-btn">${iconoHtml('eliminar')}Eliminar</button>
-            </div>
-          </div>
-        </details>`;
-      }).join('');
-      listEl.querySelectorAll('.acc-edit-btn').forEach(btn=>{
-        btn.addEventListener('click', ()=>{
-          openEditModal('account', btn.closest('.acc-row').dataset.acc);
-        });
-      });
-      listEl.querySelectorAll('.aj-btn').forEach(btn=>{
-        btn.addEventListener('click', async ()=>{
-          const fila = btn.closest('.acc-row');
-          const acc = data.accounts.find(a=>a.id===fila.dataset.acc);
+        const real = h('input', { type: 'number', inputmode: 'numeric', step: '1', class: 'aj-real', placeholder: String(bal) });
+        const ajustar = async ()=>{
           let mov;
           try{
-            mov = ajusteDeSaldo({ cuenta: acc, saldoReal: fila.querySelector('.aj-real').value, transacciones: data.transactions, fecha: hoyKey(), id: uid('t') });
+            mov = ajusteDeSaldo({ cuenta: a, saldoReal: real.value, transacciones: data.transactions, fecha: hoyKey(), id: uid('t') });
           }catch(err){ showToast(err.message); return; }
           if(!mov){ showToast('El saldo ya coincide con el del banco'); return; }
           const como = mov.type==='income' ? `un ingreso de ${formatCOP(mov.amount)} en "${mov.category}"` : `un gasto de ${formatCOP(mov.amount)} en "${mov.category}"`;
-          if(!await askConfirm(`Se registrará ${como} para que ${acc.name} quede igual al banco. Si fue otra cosa, cambia la categoría después en Movs.`)) return;
+          if(!await askConfirm(`Se registrará ${como} para que ${a.name} quede igual al banco. Si fue otra cosa, cambia la categoría después en Movs.`)) return;
           data.transactions.push(mov);
           await saveData(); showToast('Saldo ajustado'); renderAll();
-        });
-      });
-      listEl.querySelectorAll('.acc-del-btn').forEach(btn=>{
-        btn.addEventListener('click', async ()=>{
-          const id = btn.closest('.acc-row').dataset.acc;
+        };
+        const eliminar = async ()=>{
           if(!await askConfirm('¿Eliminar esta cuenta? Sus movimientos se conservan, pero dejarán de sumar a un saldo.')) return;
-          data.accounts = data.accounts.filter(a=>a.id!==id);
+          data.accounts = data.accounts.filter(x=>x.id!==a.id);
           await saveData(); renderAll();
-        });
-      });
+        };
+        return h('details', { class: 'fila acc-row', 'data-acc': a.id },
+          h('summary', {},
+            h('span', { class: 'avatar' }, icono(ICONO_CUENTA[a.tipo] ?? 'banco')),
+            h('span', { class: 'info' },
+              h('span', { class: 'name' }, a.name),
+              h('span', { class: 'meta' }, a.type==='Digital' ? 'Billetera digital' : a.type)),
+            h('span', { class: 'bal monto' }, formatCOP(bal))),
+          h('div', { class: 'fila-cuerpo' },
+            h('div', { class: 'fila-detalle' }, digitos || 'Sin dígitos registrados: agrégalos para que los correos del banco se asocien solos.'),
+            h('div', { class: 'ajuste-saldo' },
+              h('label', { class: 'campo' }, h('span', { class: 'campo-etiqueta' }, 'Saldo que muestra el banco'), real),
+              h('button', { class: 'btn-mini aj-btn', onclick: ajustar }, 'Ajustar saldo'),
+              h('p', { class: 'nota' }, 'Lo que no llega por correo (intereses, 4x1000, cuota de manejo) queda como un movimiento por la diferencia.')),
+            h('div', { class: 'fila-acciones' },
+              botonMini('editar', 'Editar', { class: 'acc-edit-btn', onclick: ()=>openEditModal('account', a.id) }),
+              botonMini('eliminar', 'Eliminar', { class: 'peligro acc-del-btn', onclick: eliminar }))));
+      }));
     }
     const total = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
     document.getElementById('accountsTotal').textContent = formatCOP(total);
@@ -636,11 +656,10 @@ import { iconoHtml } from './ui/iconos.js';
     const svg = document.getElementById('wheelSvg');
     const r = 50, cx = 60, cy = 60, circ = 2*Math.PI*r;
     const frac = Math.max(0,Math.min(1, savingsRate/meta));
-    svg.innerHTML = `
-      <circle class="wheel-pista" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="12"/>
-      <circle class="wheel-avance" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="12"
-        stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ*(1-frac)).toFixed(1)}"
-        transform="rotate(-90 ${cx} ${cy})"/>`;
+    montar(svg,
+      svgEl('circle', { class: 'wheel-pista', cx, cy, r, fill: 'none', 'stroke-width': 12 }),
+      svgEl('circle', { class: 'wheel-avance', cx, cy, r, fill: 'none', 'stroke-width': 12, 'stroke-linecap': 'round',
+        'stroke-dasharray': circ.toFixed(1), 'stroke-dashoffset': (circ*(1-frac)).toFixed(1), transform: `rotate(-90 ${cx} ${cy})` }));
 
     const banner = document.getElementById('reminderBanner');
     const bannerTime = document.getElementById('bannerTime');
@@ -691,65 +710,32 @@ import { iconoHtml } from './ui/iconos.js';
     const totalEl = document.getElementById('pocketsTotal');
     if(!listEl || !totalEl) return;
     if(data.pockets.length===0){
-      listEl.innerHTML = '<div class="empty">Aún no tienes bolsillos. Crea uno para separar dinero por objetivo.</div>';
+      montar(listEl, vacioTexto('Aún no tienes bolsillos. Crea uno para separar dinero por objetivo.'));
     } else {
       const noAccounts = data.accounts.length===0;
-      listEl.innerHTML = data.pockets.map(p=>{
+      montar(listEl, data.pockets.map(p=>{
         const acc = data.accounts.find(a=>a.id===p.accountId);
-        return `<details class="fila pocket-row" data-pocket="${escapeAttr(p.id)}">
-          <summary>
-            <span class="avatar">${iconoHtml('bolsillo')}</span>
-            <span class="info"><span class="name">${escapeAttr(p.name)}</span><span class="meta">${acc ? escapeAttr(acc.name) : 'Cuenta no asociada'}</span></span>
-            <span class="bal monto">${formatCOP(pocketBalance(p))}</span>
-          </summary>
-          <div class="fila-cuerpo">
-            ${noAccounts ? '<div class="mini-hint">Crea una cuenta para poder abonar o retirar de este bolsillo.</div>' : `
-            <div class="mini-transfer-row" data-pocket-transfer="${escapeAttr(p.id)}">
-              <select class="mini-acc-select" aria-label="Cuenta de origen o destino">${accountTransferOptions()}</select>
-              <input type="number" class="mini-amt-input" placeholder="Monto" aria-label="Monto a abonar o retirar" min="0" step="1000">
-              <button class="btn-accent mini-abono-btn">Abonar</button>
-              <button class="btn-ghost mini-retiro-btn">Retirar</button>
-            </div>`}
-            <div class="fila-acciones">
-              <button class="btn-mini pocket-edit-btn">${iconoHtml('editar')}Editar</button>
-              <button class="btn-mini peligro pocket-del-btn">${iconoHtml('eliminar')}Eliminar</button>
-            </div>
-          </div>
-        </details>`;
-      }).join('');
-      listEl.querySelectorAll('.pocket-edit-btn').forEach(btn=>{
-        btn.addEventListener('click', ()=>{
-          openEditModal('pocket', btn.closest('.pocket-row').dataset.pocket);
-        });
-      });
-      listEl.querySelectorAll('.pocket-del-btn').forEach(btn=>{
-        btn.addEventListener('click', async ()=>{
-          const id = btn.closest('.pocket-row').dataset.pocket;
+        const eliminar = async ()=>{
           if(!await askConfirm('¿Eliminar este bolsillo?')) return;
-          data.pockets = data.pockets.filter(p=>p.id!==id);
-          data.goals.forEach(g=>{ if(g.pocketIds) g.pocketIds=g.pocketIds.filter(x=>x!==id); });
+          data.pockets = data.pockets.filter(x=>x.id!==p.id);
+          data.goals.forEach(g=>{ if(g.pocketIds) g.pocketIds=g.pocketIds.filter(x=>x!==p.id); });
           await saveData(); renderAll();
-        });
-      });
-      listEl.querySelectorAll('[data-pocket-transfer]').forEach(row=>{
-        const id = row.dataset.pocketTransfer;
-        row.querySelector('.mini-abono-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const input = row.querySelector('.mini-amt-input');
-          const amt = aEntero(parseFloat(input.value));
-          if(!amt || amt<=0) return;
-          const ok = await handleAbono(accId, amt, 'pocket', id);
-          if(ok){ showToast('Abono registrado'); renderAll(); }
-        });
-        row.querySelector('.mini-retiro-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const input = row.querySelector('.mini-amt-input');
-          const amt = aEntero(parseFloat(input.value));
-          if(!amt || amt<=0) return;
-          const ok = await handleRetiro(accId, amt, 'pocket', id);
-          if(ok){ showToast('Retiro registrado'); renderAll(); }
-        });
-      });
+        };
+        return h('details', { class: 'fila pocket-row', 'data-pocket': p.id },
+          h('summary', {},
+            h('span', { class: 'avatar' }, icono('bolsillo')),
+            h('span', { class: 'info' },
+              h('span', { class: 'name' }, p.name),
+              h('span', { class: 'meta' }, acc ? acc.name : 'Cuenta no asociada')),
+            h('span', { class: 'bal monto' }, formatCOP(pocketBalance(p)))),
+          h('div', { class: 'fila-cuerpo' },
+            noAccounts
+              ? h('div', { class: 'mini-hint' }, 'Crea una cuenta para poder abonar o retirar de este bolsillo.')
+              : filaTraslado({ tipo: 'pocket', id: p.id, paso: 1000 }),
+            h('div', { class: 'fila-acciones' },
+              botonMini('editar', 'Editar', { class: 'pocket-edit-btn', onclick: ()=>openEditModal('pocket', p.id) }),
+              botonMini('eliminar', 'Eliminar', { class: 'peligro pocket-del-btn', onclick: eliminar }))));
+      }));
     }
     totalEl.textContent = formatCOP(data.pockets.reduce((s,p)=>s+pocketBalance(p),0));
   }
@@ -758,12 +744,12 @@ import { iconoHtml } from './ui/iconos.js';
     const pocketEl=document.getElementById('goalPocketOptions');
     const invEl=document.getElementById('goalInvestmentOptions');
     if(!pocketEl || !invEl) return;
-    pocketEl.innerHTML=data.pockets.length
-      ? data.pockets.map(p=>`<label><input type="checkbox" class="goal-pocket-check" value="${escapeAttr(p.id)}"> ${escapeAttr(p.name)} — ${formatCOP(pocketBalance(p))}</label>`).join('')
-      : '<div class="empty vacio-compacto">No hay bolsillos creados.</div>';
-    invEl.innerHTML=data.investments.length
-      ? data.investments.map(i=>`<label><input type="checkbox" class="goal-investment-check" value="${escapeAttr(i.id)}"> ${escapeAttr(i.entity)} — ${formatCOP(investmentTotal(i))}</label>`).join('')
-      : '<div class="empty vacio-compacto">No hay CDT registrados.</div>';
+    montar(pocketEl, data.pockets.length
+      ? data.pockets.map(p=>casilla('goal-pocket-check', p.id, false, `${p.name} — ${formatCOP(pocketBalance(p))}`))
+      : vacioTexto('No hay bolsillos creados.', 'vacio-compacto'));
+    montar(invEl, data.investments.length
+      ? data.investments.map(i=>casilla('goal-investment-check', i.id, false, `${i.entity} — ${formatCOP(investmentTotal(i))}`))
+      : vacioTexto('No hay CDT registrados.', 'vacio-compacto'));
   }
 
   function selectedGoalSources(goal){
@@ -799,27 +785,26 @@ import { iconoHtml } from './ui/iconos.js';
     const categorias = comparativoCategorias(data.transactions, thisMonthKey).slice(0,6);
     const barsEl = document.getElementById('categoryBars');
     if(categorias.length===0){
-      barsEl.innerHTML = '<div class="empty">Sin gastos registrados este mes.</div>';
+      montar(barsEl, vacioTexto('Sin gastos registrados este mes.'));
     } else {
       const max = categorias[0].actual || 1;
-      barsEl.innerHTML = categorias.map((c,i)=>{
+      montar(barsEl, categorias.map((c,i)=>{
         const color = CATEGORIA_COLORES[i % CATEGORIA_COLORES.length];
         // Solo se comenta una diferencia que valga la pena: más de 10 % y de $10.000.
         const notable = c.promedio!=null && Math.abs(c.delta) >= Math.max(10000, c.promedio*0.1);
-        const sub = c.promedio==null ? ''
-          : !notable ? `<div class="bar-sub">Como tu promedio (${formatCOP(c.promedio)})</div>`
-          : c.delta>0 ? `<div class="bar-sub sube">▲ ${formatCOP(c.delta)} más que tu promedio (${formatCOP(c.promedio)})</div>`
-          : `<div class="bar-sub baja">▼ ${formatCOP(-c.delta)} menos que tu promedio (${formatCOP(c.promedio)})</div>`;
-        return `
-        <div class="bar-row">
-          <div class="bar-top"><span class="cat"><span class="cat-dot" data-color="${color}"></span>${escapeAttr(c.categoria)}<small>${c.parte} %</small></span><span class="amt monto">${formatCOP(c.actual)}</span></div>
-          <div class="bar-track"><div class="bar-fill" data-pct="${Math.max(2, Math.round((c.actual/max)*100))}" data-color="${color}"></div></div>
-          ${sub}
-        </div>`;
-      }).join('');
-      // Color y ancho dinámicos vía CSSOM (no atributo style): compatible con CSP sin 'unsafe-inline'.
-      barsEl.querySelectorAll('[data-color]').forEach(el=>{ el.style.setProperty('background', el.dataset.color); });
-      barsEl.querySelectorAll('.bar-fill[data-pct]').forEach(el=>{ el.style.setProperty('width', el.dataset.pct+'%'); });
+        const sub = c.promedio==null ? null
+          : !notable ? h('div', { class: 'bar-sub' }, `Como tu promedio (${formatCOP(c.promedio)})`)
+          : c.delta>0 ? h('div', { class: 'bar-sub sube' }, `▲ ${formatCOP(c.delta)} más que tu promedio (${formatCOP(c.promedio)})`)
+          : h('div', { class: 'bar-sub baja' }, `▼ ${formatCOP(-c.delta)} menos que tu promedio (${formatCOP(c.promedio)})`);
+        const pct = Math.max(2, Math.round((c.actual/max)*100));
+        // Color y ancho dinámicos vía CSSOM (no atributo style): compatible con CSP sin 'unsafe-inline'.
+        return h('div', { class: 'bar-row' },
+          h('div', { class: 'bar-top' },
+            h('span', { class: 'cat' }, h('span', { class: 'cat-dot', style: { background: color } }), c.categoria, h('small', {}, `${c.parte} %`)),
+            h('span', { class: 'amt monto' }, formatCOP(c.actual))),
+          h('div', { class: 'bar-track' }, h('div', { class: 'bar-fill', style: { width: `${pct}%`, background: color } })),
+          sub);
+      }));
     }
 
     // Últimos 6 meses: ingresos y gastos lado a lado, sobre una misma escala desde cero.
@@ -830,14 +815,16 @@ import { iconoHtml } from './ui/iconos.js';
     const tope = Math.max(1, ...serie.flatMap(s=>[s.income, s.expense]));
     const W = 320, BASE = 108, ALTO = 96, paso = W/serie.length, anchoBarra = Math.min(16, paso/2 - 5);
     const alto = v => v>0 ? Math.max(2, (v/tope)*ALTO) : 0;
-    svg.innerHTML = `<line class="eje" x1="0" y1="${BASE}" x2="${W}" y2="${BASE}"/>` + serie.map((s,i)=>{
+    montar(svg, svgEl('line', { class: 'eje', x1: 0, y1: BASE, x2: W, y2: BASE }), serie.map((s,i)=>{
       const cx = paso*i + paso/2;
       const hi = alto(s.income), hg = alto(s.expense);
       const etiqueta = new Date(Number(s.m.slice(0,4)), Number(s.m.slice(5,7))-1, 1).toLocaleDateString('es-CO', {month:'short'}).replace('.','');
-      return `<rect class="barra-ingreso" x="${(cx-anchoBarra-1.5).toFixed(1)}" y="${(BASE-hi).toFixed(1)}" width="${anchoBarra.toFixed(1)}" height="${hi.toFixed(1)}" rx="3"/>
-        <rect class="barra-gasto" x="${(cx+1.5).toFixed(1)}" y="${(BASE-hg).toFixed(1)}" width="${anchoBarra.toFixed(1)}" height="${hg.toFixed(1)}" rx="3"/>
-        <text x="${cx.toFixed(1)}" y="${BASE+16}" text-anchor="middle">${escapeAttr(etiqueta)}</text>`;
-    }).join('');
+      return [
+        svgEl('rect', { class: 'barra-ingreso', x: (cx-anchoBarra-1.5).toFixed(1), y: (BASE-hi).toFixed(1), width: anchoBarra.toFixed(1), height: hi.toFixed(1), rx: 3 }),
+        svgEl('rect', { class: 'barra-gasto', x: (cx+1.5).toFixed(1), y: (BASE-hg).toFixed(1), width: anchoBarra.toFixed(1), height: hg.toFixed(1), rx: 3 }),
+        svgEl('text', { x: cx.toFixed(1), y: BASE+16, 'text-anchor': 'middle' }, etiqueta),
+      ];
+    }));
     const descripcion = serie.map(s=>`${monthLabel(s.m)}: ingresos ${formatCOP(s.income)}, gastos ${formatCOP(s.expense)}`).join('; ');
     svg.setAttribute('aria-label', document.body.classList.contains('discreto') ? 'Ingresos y gastos de los últimos 6 meses' : `Ingresos y gastos de los últimos 6 meses. ${descripcion}`);
   }
@@ -846,7 +833,7 @@ import { iconoHtml } from './ui/iconos.js';
   function renderProyeccion(){
     const el = document.getElementById('proyeccionMes');
     const p = proyeccionCierre(data, hoyKey());
-    if(!p.hayBase){ el.innerHTML = ''; return; }
+    if(!p.hayBase){ montar(el); return; }
     const referencia = Math.max(p.proyectado, p.promedio, 1);
     const excede = p.promedio>0 && p.proyectado > p.promedio*1.05;
     const meta = metaAhorro(data);
@@ -855,17 +842,14 @@ import { iconoHtml } from './ui/iconos.js';
     else if(p.ahorroProyectado<0) lectura = `A este ritmo gastarías ${formatCOP(-p.ahorroProyectado)} más de lo que entra.`;
     else lectura = `A este ritmo ahorrarías ${formatCOP(p.ahorroProyectado)} (${p.tasaProyectada} % del ingreso; tu meta es ${meta} %).`;
     const fijos = p.fijosPendientes>0 ? ` Incluye ${formatCOP(p.fijosPendientes)} de cobros fijos que aún no llegan.` : '';
-    el.innerHTML = `<div class="proyeccion ${excede ? 'excede' : ''}">
-      <div class="proyeccion-titulo"><span>Cierre estimado del gasto</span><b class="monto">${formatCOP(p.proyectado)}</b></div>
-      <div class="proyeccion-pista" role="img" aria-label="Gastado hasta hoy frente al cierre estimado y a tu promedio">
-        <span class="proyeccion-resto" data-ancho="${Math.round((p.proyectado/referencia)*100)}"></span>
-        <span class="proyeccion-hecho" data-ancho="${Math.round((p.gastado/referencia)*100)}"></span>
-        ${p.promedio>0 ? `<span class="proyeccion-marca" data-izq="${Math.round((p.promedio/referencia)*100)}"></span>` : ''}
-      </div>
-      <p class="nota">${p.promedio>0 ? `La línea verde es tu promedio mensual (${formatCOP(p.promedio)}). ` : ''}${lectura}${fijos}</p>
-    </div>`;
-    el.querySelectorAll('[data-ancho]').forEach(x=>{ x.style.setProperty('width', x.dataset.ancho+'%'); });
-    el.querySelectorAll('[data-izq]').forEach(x=>{ x.style.setProperty('left', `calc(${x.dataset.izq}% - 1px)`); });
+    const ancho = v=>`${Math.round((v/referencia)*100)}%`;
+    montar(el, h('div', { class: `proyeccion${excede ? ' excede' : ''}` },
+      h('div', { class: 'proyeccion-titulo' }, h('span', {}, 'Cierre estimado del gasto'), conMonto(formatCOP(p.proyectado))),
+      h('div', { class: 'proyeccion-pista', role: 'img', 'aria-label': 'Gastado hasta hoy frente al cierre estimado y a tu promedio' },
+        h('span', { class: 'proyeccion-resto', style: { width: ancho(p.proyectado) } }),
+        h('span', { class: 'proyeccion-hecho', style: { width: ancho(p.gastado) } }),
+        p.promedio>0 ? h('span', { class: 'proyeccion-marca', style: { left: `calc(${ancho(p.promedio)} - 1px)` } }) : null),
+      h('p', { class: 'nota' }, `${p.promedio>0 ? `La línea verde es tu promedio mensual (${formatCOP(p.promedio)}). ` : ''}${lectura}${fijos}`)));
   }
 
   function historyRows(monthKey){
@@ -944,7 +928,7 @@ import { iconoHtml } from './ui/iconos.js';
     const rows = todas.slice(0, historyLimit);
     if(rows.length===0){
       resumenEl.textContent = '';
-      listEl.innerHTML = `<div class="empty">${delMes.length ? 'Nada coincide con lo que buscas.' : 'Sin movimientos este mes.'}</div>`;
+      montar(listEl, vacioTexto(delMes.length ? 'Nada coincide con lo que buscas.' : 'Sin movimientos este mes.'));
       return;
     }
     const esGasto = t=>t.type==='expense' || t.type==='interes' || t.type==='cuota_manejo';
@@ -955,56 +939,53 @@ import { iconoHtml } from './ui/iconos.js';
     const hoy = hoyKey();
     const ayer = toKey(new Date(fromKey(hoy).getTime() - 86400000));
     const nombreDia = key=>key===hoy ? 'Hoy' : key===ayer ? 'Ayer' : fromKey(key).toLocaleDateString('es-CO', {weekday:'long', day:'numeric', month:'short'});
+    const accion = (act, t)=>async ()=>{
+      if(act==='edit'){
+        openEditModal('transaction', t.id);
+      } else if(act==='del'){
+        const copia = data.transactions.slice();
+        const copiaDiferidas = data.comprasDiferidas.slice();
+        deleteTransaction(t);
+        data.comprasDiferidas = data.comprasDiferidas.filter(c=>c.movimientoId!==t.id);
+        await saveData(); renderAll();
+        interfaz.alEliminar('Movimiento eliminado', async ()=>{ data.transactions = copia; data.comprasDiferidas = copiaDiferidas; await saveData(); renderAll(); });
+      } else if(act==='dup'){
+        duplicateTransaction(t);
+        await saveData(); showToast('Movimiento duplicado'); renderAll();
+      }
+    };
     let diaActual = null;
-    listEl.innerHTML = rows.map(t=>{
-      let cabecera = '';
+    const nodos = [];
+    rows.forEach(t=>{
       if(t.date!==diaActual){
         diaActual = t.date;
         const delDia = rows.filter(x=>x.date===t.date);
         const neto = delDia.reduce((s,x)=>s + (x.type==='income' ? x.amount : esGasto(x) ? -x.amount : 0), 0);
-        cabecera = `<div class="dia-cabecera"><span>${escapeAttr(nombreDia(t.date))}</span>${neto ? `<span class="monto">${neto>0?'+':'−'}${formatCOP(Math.abs(neto))}</span>` : ''}</div>`;
+        nodos.push(h('div', { class: 'dia-cabecera' },
+          h('span', {}, nombreDia(t.date)),
+          neto ? h('span', { class: 'monto' }, `${neto>0?'+':'−'}${formatCOP(Math.abs(neto))}`) : null));
       }
-      const { titulo, sub, icono } = txResumen(t);
+      const { titulo, sub, icono: nombreIcono } = txResumen(t);
       const sign = t.type==='income' ? '+' : esGasto(t) ? '−' : '';
       const colorCls = t.type==='income' ? 'income' : esGasto(t) ? 'expense' : 'neutral';
       const inicial = (titulo.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/) ?? ['·'])[0].toUpperCase();
-      const id = escapeAttr(t.id);
-      return `${cabecera}<details class="fila list-row">
-        <summary>
-          <span class="avatar ${t.type==='income' ? 'ingreso' : ''}">${icono ? iconoHtml(icono) : escapeAttr(inicial)}</span>
-          <span class="info"><span class="cat-name">${escapeAttr(titulo)}</span><span class="meta">${escapeAttr(sub)}</span></span>
-          <span class="amt monto ${colorCls}">${sign}${formatCOP(t.amount)}</span>
-        </summary>
-        <div class="fila-cuerpo">
-          <div class="fila-detalle">${escapeAttr(txRowLabel(t))}${t.hora ? ` · ${escapeAttr(t.hora)}` : ''}${t.origen==='gmail' ? ' · llegó por correo' : ''}</div>
-          <div class="fila-acciones">
-            <button class="btn-mini" data-act="edit" data-id="${id}">${iconoHtml('editar')}Editar</button>
-            <button class="btn-mini" data-act="dup" data-id="${id}">${iconoHtml('duplicar')}Duplicar</button>
-            <button class="btn-mini peligro" data-act="del" data-id="${id}">${iconoHtml('eliminar')}Eliminar</button>
-          </div>
-        </div>
-      </details>`;
-    }).join('') + (todas.length>rows.length ? `<button class="btn-ghost boton-ancho margen-arriba-chico" id="historyMore">Ver más (${todas.length-rows.length})</button>` : '');
-    document.getElementById('historyMore')?.addEventListener('click', ()=>{ historyLimit += HISTORY_PAGE; renderHistory(); });
-    listEl.querySelectorAll('button[data-act]').forEach(btn=>{
-      btn.addEventListener('click', async ()=>{
-        const t = data.transactions.find(x=>x.id===btn.dataset.id);
-        if(!t) return;
-        if(btn.dataset.act==='edit'){
-          openEditModal('transaction', t.id);
-        } else if(btn.dataset.act==='del'){
-          const copia = data.transactions.slice();
-          const copiaDiferidas = data.comprasDiferidas.slice();
-          deleteTransaction(t);
-          data.comprasDiferidas = data.comprasDiferidas.filter(c=>c.movimientoId!==t.id);
-          await saveData(); renderAll();
-          interfaz.alEliminar('Movimiento eliminado', async ()=>{ data.transactions = copia; data.comprasDiferidas = copiaDiferidas; await saveData(); renderAll(); });
-        } else if(btn.dataset.act==='dup'){
-          duplicateTransaction(t);
-          await saveData(); showToast('Movimiento duplicado'); renderAll();
-        }
-      });
+      const detalle = txRowLabel(t) + (t.hora ? ` · ${t.hora}` : '') + (t.origen==='gmail' ? ' · llegó por correo' : '');
+      nodos.push(h('details', { class: 'fila list-row' },
+        h('summary', {},
+          h('span', { class: `avatar${t.type==='income' ? ' ingreso' : ''}` }, nombreIcono ? icono(nombreIcono) : inicial),
+          h('span', { class: 'info' }, h('span', { class: 'cat-name' }, titulo), h('span', { class: 'meta' }, sub)),
+          h('span', { class: `amt monto ${colorCls}` }, `${sign}${formatCOP(t.amount)}`)),
+        h('div', { class: 'fila-cuerpo' },
+          h('div', { class: 'fila-detalle' }, detalle),
+          h('div', { class: 'fila-acciones' },
+            botonMini('editar', 'Editar', { 'data-act': 'edit', 'data-id': t.id, onclick: accion('edit', t) }),
+            botonMini('duplicar', 'Duplicar', { 'data-act': 'dup', 'data-id': t.id, onclick: accion('dup', t) }),
+            botonMini('eliminar', 'Eliminar', { class: 'peligro', 'data-act': 'del', 'data-id': t.id, onclick: accion('del', t) })))));
     });
+    if(todas.length>rows.length)
+      nodos.push(h('button', { class: 'btn-ghost boton-ancho margen-arriba-chico', id: 'historyMore',
+        onclick: ()=>{ historyLimit += HISTORY_PAGE; renderHistory(); } }, `Ver más (${todas.length-rows.length})`));
+    montar(listEl, nodos);
   }
   document.getElementById('historyMonth').addEventListener('change', (e)=>{
     historyMonthKey = e.target.value || historyMonthKey;
@@ -1049,82 +1030,55 @@ import { iconoHtml } from './ui/iconos.js';
   function renderGoals(){
     const listEl = document.getElementById('goalsList');
     if(data.goals.length===0){
-      listEl.innerHTML = '<div class="empty">Aún no tienes metas de ahorro.</div>';
+      montar(listEl, vacioTexto('Aún no tienes metas de ahorro.'));
       return;
     }
     const capacity = avgMonthlyCapacity();
-    listEl.innerHTML = data.goals.map(g=>{
+    const plan = (clase, ...hijos)=>h('div', { class: `goal-plan ${clase}` }, ...hijos);
+    montar(listEl, data.goals.map(g=>{
       const current = goalCurrent(g);
       const pct = g.target>0 ? Math.min(100, Math.round((current/g.target)*100)) : 0;
       const remaining = Math.max(0, g.target - current);
-      let dueStr = '', planHtml = '';
+      let dueStr = '', planNodo;
       if(g.targetDate){
         const days = Math.ceil((fromKey(g.targetDate) - new Date(hoyKey()+'T00:00:00'))/86400000);
         dueStr = days>=0 ? `${days} días restantes` : 'vencida';
         const monthsLeft = Math.max(1, days/30.44);
         const monthlyNeeded = remaining>0 ? remaining/monthsLeft : 0;
         if(remaining<=0){
-          planHtml = `<div class="goal-plan ontrack">✓ Meta alcanzada</div>`;
+          planNodo = plan('ontrack', '✓ Meta alcanzada');
         } else if(capacity===null){
-          planHtml = `<div class="goal-plan unknown">Necesitas ahorrar <b>${formatCOP(monthlyNeeded)}</b>/mes. Aún no hay suficiente historial para evaluar tu capacidad.</div>`;
+          planNodo = plan('unknown', 'Necesitas ahorrar ', h('b', {}, formatCOP(monthlyNeeded)), '/mes. Aún no hay suficiente historial para evaluar tu capacidad.');
         } else if(capacity <= 0){
-          planHtml = `<div class="goal-plan risk">Necesitas ahorrar <b>${formatCOP(monthlyNeeded)}</b>/mes, pero en promedio no estás generando excedente. Revisa tus gastos.</div>`;
+          planNodo = plan('risk', 'Necesitas ahorrar ', h('b', {}, formatCOP(monthlyNeeded)), '/mes, pero en promedio no estás generando excedente. Revisa tus gastos.');
         } else if(monthlyNeeded <= capacity*0.9){
-          planHtml = `<div class="goal-plan ontrack">Vas bien: necesitas ${formatCOP(monthlyNeeded)}/mes y tu capacidad promedio es ${formatCOP(capacity)}/mes.</div>`;
+          planNodo = plan('ontrack', `Vas bien: necesitas ${formatCOP(monthlyNeeded)}/mes y tu capacidad promedio es ${formatCOP(capacity)}/mes.`);
         } else if(monthlyNeeded <= capacity*1.2){
-          planHtml = `<div class="goal-plan tight">Ajustado: necesitas ${formatCOP(monthlyNeeded)}/mes, cerca de tu capacidad promedio (${formatCOP(capacity)}/mes).</div>`;
+          planNodo = plan('tight', `Ajustado: necesitas ${formatCOP(monthlyNeeded)}/mes, cerca de tu capacidad promedio (${formatCOP(capacity)}/mes).`);
         } else {
-          planHtml = `<div class="goal-plan risk">En riesgo: necesitas ${formatCOP(monthlyNeeded)}/mes pero tu capacidad promedio es ${formatCOP(capacity)}/mes.</div>`;
+          planNodo = plan('risk', `En riesgo: necesitas ${formatCOP(monthlyNeeded)}/mes pero tu capacidad promedio es ${formatCOP(capacity)}/mes.`);
         }
       } else {
-        planHtml = `<div class="goal-plan unknown">Agrega una fecha objetivo para calcular cuánto ahorrar al mes.</div>`;
+        planNodo = plan('unknown', 'Agrega una fecha objetivo para calcular cuánto ahorrar al mes.');
       }
-      return `<div class="goal-card" data-goal="${escapeAttr(g.id)}">
-        <div class="goal-top"><span class="name">${escapeAttr(g.name)}</span><span class="due">${dueStr}</span></div>
-        <div class="goal-progress-track"><div class="goal-progress-fill" data-pct="${pct}"></div></div>
-        <div class="goal-nums"><span><b>${formatCOP(current)}</b> de ${formatCOP(g.target)}</span><span>${pct}%</span></div>
-        ${planHtml}
-        <div class="goal-sources-summary">Fuentes: ${escapeAttr(selectedGoalSources(g))}</div>
-        ${data.accounts.length===0 ? '<div class="mini-hint">Crea una cuenta para poder abonar a esta meta.</div>' : `
-        <details class="detalle"><summary>Abonar o retirar</summary>
-        <div class="mini-transfer-row" data-goal-transfer="${escapeAttr(g.id)}">
-          <select class="mini-acc-select" aria-label="Cuenta de origen o destino">${accountTransferOptions()}</select>
-          <input type="number" class="mini-amt-input" placeholder="Monto" aria-label="Monto a abonar o retirar" min="0" step="10000">
-          <button class="btn-accent mini-abono-btn">Abonar</button>
-          <button class="btn-ghost mini-retiro-btn">Retirar</button>
-        </div></details>`}
-        <div class="fila-acciones margen-arriba-chico"><button class="btn-mini goal-edit-btn">${iconoHtml('editar')}Editar</button><button class="btn-mini peligro goal-del-btn">${iconoHtml('eliminar')}Eliminar</button></div>
-      </div>`;
-    }).join('');
-    listEl.querySelectorAll('.goal-progress-fill[data-pct]').forEach(el=>{ el.style.setProperty('width', el.dataset.pct+'%'); });
-    listEl.querySelectorAll('.goal-card').forEach(card=>{
-      const id = card.dataset.goal;
-      card.querySelector('.goal-edit-btn').addEventListener('click', ()=>{
-        openEditModal('goal', id);
-      });
-      const row = card.querySelector('[data-goal-transfer]');
-      if(row){
-        row.querySelector('.mini-abono-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
-          const ok = await handleAbono(accId, amt, 'goal', id);
-          if(ok){ showToast('Abono registrado'); renderAll(); }
-        });
-        row.querySelector('.mini-retiro-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
-          const ok = await handleRetiro(accId, amt, 'goal', id);
-          if(ok){ showToast('Retiro registrado'); renderAll(); }
-        });
-      }
-      card.querySelector('.goal-del-btn').addEventListener('click', async ()=>{
+      const eliminar = async ()=>{
         if(!await askConfirm('¿Eliminar esta meta? Los abonos que le hiciste quedan en el historial.')) return;
-        data.goals = data.goals.filter(g=>g.id!==id);
+        data.goals = data.goals.filter(x=>x.id!==g.id);
         await saveData(); renderAll();
-      });
-    });
+      };
+      return h('div', { class: 'goal-card', 'data-goal': g.id },
+        h('div', { class: 'goal-top' }, h('span', { class: 'name' }, g.name), h('span', { class: 'due' }, dueStr)),
+        h('div', { class: 'goal-progress-track' }, h('div', { class: 'goal-progress-fill', style: { width: `${pct}%` } })),
+        h('div', { class: 'goal-nums' }, h('span', {}, h('b', {}, formatCOP(current)), ` de ${formatCOP(g.target)}`), h('span', {}, `${pct}%`)),
+        planNodo,
+        h('div', { class: 'goal-sources-summary' }, `Fuentes: ${selectedGoalSources(g)}`),
+        data.accounts.length===0
+          ? h('div', { class: 'mini-hint' }, 'Crea una cuenta para poder abonar a esta meta.')
+          : h('details', { class: 'detalle' }, h('summary', {}, 'Abonar o retirar'), filaTraslado({ tipo: 'goal', id: g.id, paso: 10000 })),
+        h('div', { class: 'fila-acciones margen-arriba-chico' },
+          botonMini('editar', 'Editar', { class: 'goal-edit-btn', onclick: ()=>openEditModal('goal', g.id) }),
+          botonMini('eliminar', 'Eliminar', { class: 'peligro goal-del-btn', onclick: eliminar })));
+    }));
   }
   document.getElementById('addGoalBtn').addEventListener('click', async ()=>{
     const name = document.getElementById('goalName').value.trim();
@@ -1172,10 +1126,11 @@ import { iconoHtml } from './ui/iconos.js';
   function renderInvestments(){
     const listEl = document.getElementById('investList');
     if(data.investments.length===0){
-      listEl.innerHTML = '<div class="empty">Aún no registras CDT u otras inversiones.</div>';
+      montar(listEl, vacioTexto('Aún no registras CDT u otras inversiones.'));
       return;
     }
-    listEl.innerHTML = data.investments.slice().sort((a,b)=>investmentMaturity(a).daysLeft-investmentMaturity(b).daysLeft).map(inv=>{
+    const celda = (etiqueta, valor, clase=null)=>h('div', { class: clase }, etiqueta, h('b', {}, valor));
+    montar(listEl, data.investments.slice().sort((a,b)=>investmentMaturity(a).daysLeft-investmentMaturity(b).daysLeft).map(inv=>{
       const { maturityKey, projected, daysLeft, rendimiento, retencion } = investmentMaturity(inv);
       const matured = daysLeft <= 0;
       const soon = !matured && daysLeft<=7;
@@ -1183,58 +1138,31 @@ import { iconoHtml } from './ui/iconos.js';
       const statusTxt = matured ? 'Vencido' : (soon ? 'Vence pronto' : 'Activo');
       const maturityFmt = fromKey(maturityKey).toLocaleDateString('es-CO', {day:'numeric', month:'short', year:'numeric'});
       const extra = investmentExtra(inv);
-      return `<div class="inv-card" data-inv="${escapeAttr(inv.id)}">
-        <div class="inv-top"><span class="name">${escapeAttr(inv.entity)}</span><span class="inv-status ${statusCls}">${statusTxt}</span></div>
-        <div class="inv-grid">
-          <div>Monto invertido<b>${formatCOP(inv.amount)}</b></div>
-          <div>Tasa EA<b>${inv.rate}%</b></div>
-          <div>Vence<b>${maturityFmt}</b></div>
-          <div>${matured?'Venció hace':'Días restantes'}<b>${Math.abs(daysLeft)}</b></div>
-          ${extra ? `<div class="celda-ancha">Aportes adicionales<b>${formatCOP(extra)}</b></div>` : ''}
-          <div>Rendimiento bruto<b>${formatCOP(rendimiento)}</b></div>
-          <div>Retención (4 %)<b>−${formatCOP(retencion)}</b></div>
-          <div class="celda-ancha destacado">Recibirás al vencimiento (neto)<b>${formatCOP(projected)}</b></div>
-        </div>
-        ${data.accounts.length===0 ? '<div class="mini-hint">Crea una cuenta para poder aportar o retirar de este CDT.</div>' : `
-        <details class="detalle"><summary>Aportar o retirar</summary>
-        <div class="mini-transfer-row" data-inv-transfer="${escapeAttr(inv.id)}">
-          <select class="mini-acc-select" aria-label="Cuenta de origen o destino">${accountTransferOptions()}</select>
-          <input type="number" class="mini-amt-input" placeholder="Monto" aria-label="Monto a abonar o retirar" min="0" step="10000">
-          <button class="btn-accent mini-abono-btn">Aportar</button>
-          <button class="btn-ghost mini-retiro-btn">Retirar</button>
-        </div></details>`}
-        <div class="fila-acciones margen-arriba-chico"><button class="btn-mini inv-edit-btn">${iconoHtml('editar')}Editar</button><button class="btn-mini peligro inv-del-btn">${iconoHtml('eliminar')}Eliminar</button></div>
-      </div>`;
-    }).join('');
-    listEl.querySelectorAll('.inv-card').forEach(card=>{
-      const id = card.dataset.inv;
-      card.querySelector('.inv-edit-btn').addEventListener('click', ()=>{
-        openEditModal('investment', id);
-      });
-      const row = card.querySelector('[data-inv-transfer]');
-      if(row){
-        row.querySelector('.mini-abono-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
-          const ok = await handleAbono(accId, amt, 'investment', id);
-          if(ok){ showToast('Aporte registrado'); renderAll(); }
-        });
-        row.querySelector('.mini-retiro-btn').addEventListener('click', async ()=>{
-          const accId = row.querySelector('.mini-acc-select').value;
-          const amt = aEntero(parseFloat(row.querySelector('.mini-amt-input').value));
-          if(!amt || amt<=0) return;
-          const ok = await handleRetiro(accId, amt, 'investment', id);
-          if(ok){ showToast('Retiro registrado'); renderAll(); }
-        });
-      }
-      card.querySelector('.inv-del-btn').addEventListener('click', async ()=>{
+      const eliminar = async ()=>{
         if(!await askConfirm('¿Eliminar este CDT? Deja de sumar a tu patrimonio.')) return;
-        data.investments = data.investments.filter(i=>i.id!==id);
-        data.goals.forEach(g=>{ if(g.investmentIds) g.investmentIds = g.investmentIds.filter(x=>x!==id); });
+        data.investments = data.investments.filter(i=>i.id!==inv.id);
+        data.goals.forEach(g=>{ if(g.investmentIds) g.investmentIds = g.investmentIds.filter(x=>x!==inv.id); });
         await saveData(); renderAll();
-      });
-    });
+      };
+      return h('div', { class: 'inv-card', 'data-inv': inv.id },
+        h('div', { class: 'inv-top' }, h('span', { class: 'name' }, inv.entity), h('span', { class: `inv-status ${statusCls}` }, statusTxt)),
+        h('div', { class: 'inv-grid' },
+          celda('Monto invertido', formatCOP(inv.amount)),
+          celda('Tasa EA', `${inv.rate}%`),
+          celda('Vence', maturityFmt),
+          celda(matured ? 'Venció hace' : 'Días restantes', String(Math.abs(daysLeft))),
+          extra ? celda('Aportes adicionales', formatCOP(extra), 'celda-ancha') : null,
+          celda('Rendimiento bruto', formatCOP(rendimiento)),
+          celda('Retención (4 %)', `−${formatCOP(retencion)}`),
+          celda('Recibirás al vencimiento (neto)', formatCOP(projected), 'celda-ancha destacado')),
+        data.accounts.length===0
+          ? h('div', { class: 'mini-hint' }, 'Crea una cuenta para poder aportar o retirar de este CDT.')
+          : h('details', { class: 'detalle' }, h('summary', {}, 'Aportar o retirar'),
+            filaTraslado({ tipo: 'investment', id: inv.id, paso: 10000, textoAbono: 'Aportar', avisoAbono: 'Aporte registrado' })),
+        h('div', { class: 'fila-acciones margen-arriba-chico' },
+          botonMini('editar', 'Editar', { class: 'inv-edit-btn', onclick: ()=>openEditModal('investment', inv.id) }),
+          botonMini('eliminar', 'Eliminar', { class: 'peligro inv-del-btn', onclick: eliminar })));
+    }));
   }
   document.getElementById('addInvBtn').addEventListener('click', async ()=>{
     const entity = document.getElementById('invEntity').value.trim();
@@ -1256,61 +1184,60 @@ import { iconoHtml } from './ui/iconos.js';
   });
 
   // ---- Reportes IA ----
-  function simpleMarkdown(text){
-    // El texto pegado no es confiable: se escapa antes de aplicar el formato.
-    const lines = escapeAttr(text).split('\n');
-    let html = ''; let inList = false;
-    lines.forEach(raw=>{
-      let line = raw.trim();
-      if(line.startsWith('## ')){
-        if(inList){ html += '</ul>'; inList=false; }
-        html += `<h3>${line.slice(3)}</h3>`;
-      } else if(line.startsWith('- ')){
-        if(!inList){ html += '<ul>'; inList=true; }
-        html += `<li>${line.slice(2).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</li>`;
-      } else if(line===''){
-        if(inList){ html += '</ul>'; inList=false; }
-      } else {
-        if(inList){ html += '</ul>'; inList=false; }
-        html += `<p>${line.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}</p>`;
+  /** Texto con "## título", "- viñetas" y **negritas** → nodos. Nunca interpreta HTML. */
+  function markdownANodos(text){
+    const negritas = linea=>String(linea).split(/\*\*(.+?)\*\*/g).map((parte,i)=>i%2 ? h('b', {}, parte) : parte);
+    const nodos = [];
+    let lista = null;
+    String(text ?? '').split('\n').forEach(raw=>{
+      const line = raw.trim();
+      if(line.startsWith('- ')){
+        if(!lista){ lista = h('ul'); nodos.push(lista); }
+        lista.append(h('li', {}, negritas(line.slice(2))));
+        return;
       }
+      lista = null;
+      if(line.startsWith('## ')) nodos.push(h('h3', {}, line.slice(3)));
+      else if(line.startsWith('> ')) nodos.push(h('p', { class: 'nota-pequena' }, negritas(line.slice(2))));
+      else if(line) nodos.push(h('p', {}, negritas(line)));
     });
-    if(inList) html += '</ul>';
-    return html;
+    return nodos;
   }
 
-  // Análisis local (sin IA), generado en el dispositivo.
+  // Análisis local (sin IA), generado en el dispositivo. Se guarda como texto (no HTML).
   function buildLocalFallbackReport(monthKey, stats){
     const capacity = avgMonthlyCapacity();
     const totalBalance = data.accounts.reduce((s,a)=>s+accountBalance(a),0);
-    const topCat = Object.entries(stats.byCategory).sort((a,b)=>b[1]-a[1])[0];
-    let html = '<h3>Diagnóstico del mes</h3>';
+    const topCat = Object.entries(stats.byCategory ?? {}).sort((a,b)=>b[1]-a[1])[0];
     const meta = metaAhorro(data);
+    const l = ['## Diagnóstico del mes'];
     if(stats.income>0){
-      html += `<p>En ${monthLabel(monthKey)} tuviste ingresos de <b>${formatCOP(stats.income)}</b> y gastos de <b>${formatCOP(stats.expense)}</b>, con un balance de <b>${formatCOP(stats.balance)}</b> (tasa de ahorro del ${stats.savingsRate} %).</p>`;
+      l.push(`En ${monthLabel(monthKey)} tuviste ingresos de **${formatCOP(stats.income)}** y gastos de **${formatCOP(stats.expense)}**, con un balance de **${formatCOP(stats.balance)}** (tasa de ahorro del ${stats.savingsRate} %).`);
     } else {
-      html += `<p>En ${monthLabel(monthKey)} no registraste ingresos y tus gastos fueron <b>${formatCOP(stats.expense)}</b>. Sin ingresos no se puede calcular una tasa de ahorro.</p>`;
+      l.push(`En ${monthLabel(monthKey)} no registraste ingresos y tus gastos fueron **${formatCOP(stats.expense)}**. Sin ingresos no se puede calcular una tasa de ahorro.`);
     }
-    if(topCat) html += `<p>Tu categoría de mayor gasto fue <b>${escapeAttr(topCat[0])}</b> con ${formatCOP(topCat[1])}.</p>`;
-    html += '<h3>Recomendaciones</h3><ul>';
-    if(stats.income<=0) html += '<li>Si sí recibiste dinero este mes (sueldo, transferencias), regístralo para que el análisis sea real.</li>';
-    else if(stats.savingsRate < meta) html += `<li>Tu tasa de ahorro (${stats.savingsRate} %) está por debajo de tu meta del ${meta} %. Aparta ese porcentaje apenas recibas el ingreso.</li>`;
-    else html += `<li>Cumpliste tu meta de ahorro del ${meta} %. Mantenla y lleva el excedente a una meta o un CDT.</li>`;
-    if(topCat) html += `<li>Revisa si hay margen para recortar gasto en <b>${escapeAttr(topCat[0])}</b>.</li>`;
-    if(capacity!==null && capacity>0) html += `<li>En promedio te sobran ${formatCOP(Math.round(capacity))} al mes: puedes ajustar el aporte mensual a tus metas.</li>`;
-    else if(capacity!==null) html += `<li>En los últimos meses gastaste en promedio ${formatCOP(Math.round(-capacity))} más de lo que entró. Antes de nuevas metas, cierra esa brecha.</li>`;
+    if(topCat) l.push(`Tu categoría de mayor gasto fue **${topCat[0]}** con ${formatCOP(topCat[1])}.`);
+    l.push('## Recomendaciones');
+    if(stats.income<=0) l.push('- Si sí recibiste dinero este mes (sueldo, transferencias), regístralo para que el análisis sea real.');
+    else if(stats.savingsRate < meta) l.push(`- Tu tasa de ahorro (${stats.savingsRate} %) está por debajo de tu meta del ${meta} %. Aparta ese porcentaje apenas recibas el ingreso.`);
+    else l.push(`- Cumpliste tu meta de ahorro del ${meta} %. Mantenla y lleva el excedente a una meta o un CDT.`);
+    if(topCat) l.push(`- Revisa si hay margen para recortar gasto en **${topCat[0]}**.`);
+    if(capacity!==null && capacity>0) l.push(`- En promedio te sobran ${formatCOP(Math.round(capacity))} al mes: puedes ajustar el aporte mensual a tus metas.`);
+    else if(capacity!==null) l.push(`- En los últimos meses gastaste en promedio ${formatCOP(Math.round(-capacity))} más de lo que entró. Antes de nuevas metas, cierra esa brecha.`);
     const deuda = patrimonio(data).pasivos;
-    if(deuda>0) html += `<li>Tienes deudas por <b>${formatCOP(deuda)}</b>. Compara en Tarjetas el costo de pagar solo el mínimo.</li>`;
-    if(totalBalance<=0) html += '<li>Tu saldo consolidado está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.</li>';
-    html += '</ul><p class="nota-pequena">Análisis generado localmente en tu dispositivo (sin IA) — no reemplaza asesoría financiera profesional.</p>';
-    return html;
+    if(deuda>0) l.push(`- Tienes deudas por **${formatCOP(deuda)}**. Compara en Tarjetas el costo de pagar solo el mínimo.`);
+    if(totalBalance<=0) l.push('- Tu saldo consolidado está en cero o negativo; prioriza cubrir gastos esenciales antes de nuevos compromisos.');
+    l.push('', '> Análisis generado localmente en tu dispositivo (sin IA) — no reemplaza asesoría financiera profesional.');
+    return l.join('\n');
   }
 
   async function requestAiAnalysis(report){
     const stats = { income: report.income, expense: report.expense, balance: report.balance, savingsRate: report.savingsRate, byCategory: report.byCategory };
     // Sin backend no hay llamada a ninguna IA: el análisis es local (reglas simples) y queda
     // la opción de copiar un prompt para pedirle a Claude un análisis más completo.
-    report.aiHtml = buildLocalFallbackReport(report.monthKey, stats);
+    report.aiLocal = buildLocalFallbackReport(report.monthKey, stats);
+    // Versiones anteriores guardaban este análisis como HTML: ya no se usa.
+    delete report.aiHtml;
     report.aiDate = hoyKey();
     await saveData();
   }
@@ -1392,53 +1319,42 @@ import { iconoHtml } from './ui/iconos.js';
   function renderReports(){
     const listEl = document.getElementById('reportsList');
     if(data.reports.length===0){
-      listEl.innerHTML = '<div class="empty">Aún no hay reportes generados.</div>';
+      montar(listEl, vacioTexto('Aún no hay reportes generados.'));
       return;
     }
     const sorted = data.reports.slice().sort((a,b)=>b.monthKey.localeCompare(a.monthKey));
-    listEl.innerHTML = sorted.map(r=>{
+    montar(listEl, sorted.map(r=>{
+      // Un reporte de antes de 6.3 trae el análisis local como HTML: se rehace como texto.
+      if(r.aiHtml && !r.aiLocal){ r.aiLocal = buildLocalFallbackReport(r.monthKey, r); delete r.aiHtml; }
       const hasAi = !!r.aiText;
-      const analysisHtml = hasAi
-        ? `<div class="ai-box"><div class="ai-meta">Análisis de Claude · ${r.aiDate||''}</div>${simpleMarkdown(r.aiText)}</div>`
-        : (r.aiHtml
-          ? `<div class="ai-box"><div class="ai-meta">Análisis local (sin IA) · ${r.aiDate||''}</div>${r.aiHtml}</div>`
-          : `<button class="btn-ghost report-gen-btn boton-ancho-mt" data-month="${r.monthKey}">Generar análisis</button>`);
-      return `<div class="report-card">
-        <div class="report-top"><span class="name">${monthLabel(r.monthKey)}</span><span class="rate">${r.income>0 ? `${r.savingsRate} % ahorro` : 'sin ingresos'}</span></div>
-        <div class="report-stats">
-          <div class="stat"><div class="v color-ingreso">${formatCOP(r.income)}</div><div class="l">Ingresos</div></div>
-          <div class="stat"><div class="v color-gasto">${formatCOP(r.expense)}</div><div class="l">Gastos</div></div>
-          <div class="stat"><div class="v">${formatCOP(r.balance)}</div><div class="l">Balance</div></div>
-        </div>
-        ${analysisHtml}
-        <div class="extra-toggle-row espacio-arriba"><span class="report-copy-toggle" data-month="${r.monthKey}">${hasAi ? '↻ pedir un análisis nuevo con Claude' : '✨ pedir análisis más completo con Claude'}</span></div>
-        <div class="extra-fields" id="reportExtra-${r.monthKey}">
-          <button class="btn-ghost report-copy-btn alineado-inicio" data-month="${r.monthKey}">Copiar prompt para Claude</button>
-          <textarea class="report-paste-box" data-month="${r.monthKey}" rows="4" placeholder="Pega aquí la respuesta de Claude…"></textarea>
-          <button class="btn-ghost report-save-btn alineado-inicio" data-month="${r.monthKey}">Guardar respuesta</button>
-        </div>
-      </div>`;
-    }).join('');
-    listEl.querySelectorAll('.report-gen-btn').forEach(btn=>{
-      btn.addEventListener('click', async ()=>{
-        btn.disabled = true; btn.textContent = 'Generando...';
-        const report = data.reports.find(r=>r.monthKey===btn.dataset.month);
-        await requestAiAnalysis(report);
+      const generar = h('button', { class: 'btn-ghost report-gen-btn boton-ancho-mt', 'data-month': r.monthKey }, 'Generar análisis');
+      generar.addEventListener('click', async ()=>{
+        generar.disabled = true; generar.textContent = 'Generando...';
+        await requestAiAnalysis(r);
         renderAll();
       });
-    });
-    listEl.querySelectorAll('.report-copy-toggle').forEach(el=>{
-      el.addEventListener('click', ()=>{
-        const box = document.getElementById(`reportExtra-${el.dataset.month}`);
-        box.classList.toggle('show');
-      });
-    });
-    listEl.querySelectorAll('.report-copy-btn').forEach(btn=>{
-      btn.addEventListener('click', ()=> copyReportPrompt(btn.dataset.month));
-    });
-    listEl.querySelectorAll('.report-save-btn').forEach(btn=>{
-      btn.addEventListener('click', ()=> saveReportAiFromPaste(btn.dataset.month));
-    });
+      const analisis = hasAi
+        ? h('div', { class: 'ai-box' }, h('div', { class: 'ai-meta' }, `Análisis de Claude · ${r.aiDate||''}`), markdownANodos(r.aiText))
+        : r.aiLocal
+          ? h('div', { class: 'ai-box' }, h('div', { class: 'ai-meta' }, `Análisis local (sin IA) · ${r.aiDate||''}`), markdownANodos(r.aiLocal))
+          : generar;
+      const extra = h('div', { class: 'extra-fields', id: `reportExtra-${r.monthKey}` },
+        h('button', { class: 'btn-ghost report-copy-btn alineado-inicio', 'data-month': r.monthKey, onclick: ()=>copyReportPrompt(r.monthKey) }, 'Copiar prompt para Claude'),
+        h('textarea', { class: 'report-paste-box', 'data-month': r.monthKey, rows: '4', placeholder: 'Pega aquí la respuesta de Claude…' }),
+        h('button', { class: 'btn-ghost report-save-btn alineado-inicio', 'data-month': r.monthKey, onclick: ()=>saveReportAiFromPaste(r.monthKey) }, 'Guardar respuesta'));
+      const stat = (valor, etiqueta, clase='')=>h('div', { class: 'stat' }, h('div', { class: `v${clase ? ' '+clase : ''}` }, formatCOP(valor)), h('div', { class: 'l' }, etiqueta));
+      return h('div', { class: 'report-card' },
+        h('div', { class: 'report-top' }, h('span', { class: 'name' }, monthLabel(r.monthKey)), h('span', { class: 'rate' }, r.income>0 ? `${r.savingsRate} % ahorro` : 'sin ingresos')),
+        h('div', { class: 'report-stats' },
+          stat(r.income, 'Ingresos', 'color-ingreso'),
+          stat(r.expense, 'Gastos', 'color-gasto'),
+          stat(r.balance, 'Balance')),
+        analisis,
+        h('div', { class: 'extra-toggle-row espacio-arriba' },
+          h('span', { class: 'report-copy-toggle', 'data-month': r.monthKey, onclick: ()=>extra.classList.toggle('show') },
+            hasAi ? '↻ pedir un análisis nuevo con Claude' : '✨ pedir análisis más completo con Claude')),
+        extra);
+    }));
   }
 
   function renderSettings(){
