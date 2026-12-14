@@ -1,5 +1,5 @@
 // Offline primero: la app completa queda en caché. Cambia VERSION en cada entrega.
-const VERSION = '6.2.0';
+const VERSION = '6.2.1';
 const CACHE_NAME = `finanzas-tracker-${VERSION}`;
 const APP_SHELL = [
   './', './index.html', './manifest.json', './css/styles.css', './css/componentes.css',
@@ -28,10 +28,37 @@ self.addEventListener('message', (event) => {
   if (event.data === 'ACTUALIZAR') self.skipWaiting();
 });
 
+/*
+ * El manifiesto y los íconos van primero a la red (y a la caché si no hay conexión). Con caché
+ * primero, Chrome nunca veía el manifiesto nuevo mientras el celular siguiera con la versión
+ * anterior sin "Actualizar", y la app instalada se quedaba con el ícono viejo.
+ */
+const esIdentidad = (request, url) =>
+  request.destination === 'manifest' || url.pathname.endsWith('/manifest.json') || url.pathname.includes('/icons/');
+
+async function redPrimero(request) {
+  try {
+    const respuesta = await fetch(request, { cache: 'no-cache' });
+    if (respuesta.ok) {
+      const copia = respuesta.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copia)).catch(() => {});
+      return respuesta;
+    }
+  } catch {
+    // Sin conexión: sirve lo guardado.
+  }
+  return (await caches.match(request)) || fetch(request);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const url = new URL(request.url);
   // Las consultas al script llevan el token: nunca pasan por la caché.
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (esIdentidad(request, url)) {
+    event.respondWith(redPrimero(request));
+    return;
+  }
   if (request.mode === 'navigate') {
     event.respondWith(caches.match('./index.html').then((c) => c || fetch(request)));
     return;

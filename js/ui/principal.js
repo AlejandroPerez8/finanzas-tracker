@@ -110,6 +110,8 @@ function crearNavegacion(alCambiar) {
   };
 }
 
+export const BUSCAR_VERSION_MS = 30 * 60_000;
+
 /** Service Worker con actualización controlada por el usuario. */
 function registrarServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
@@ -130,6 +132,14 @@ function registrarServiceWorker() {
     .register('./service-worker.js', { scope: './' })
     .then((registro) => {
       if (registro.waiting) avisar(registro);
+      // Android deja la app instalada viva en segundo plano y el navegador solo busca versiones
+      // al cargar la página: al volver a la app también se busca (como mucho cada 30 min).
+      let ultimaBusqueda = Date.now();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || Date.now() - ultimaBusqueda < BUSCAR_VERSION_MS) return;
+        ultimaBusqueda = Date.now();
+        registro.update().catch(() => {});
+      });
       registro.addEventListener('updatefound', () => {
         const nuevo = registro.installing;
         nuevo?.addEventListener('statechange', () => {

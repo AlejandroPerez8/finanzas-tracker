@@ -1,5 +1,28 @@
 # Cambios
 
+## 6.2.1
+### Entrar con huella (Android)
+- **El botón dice "huella" en Android, no "huella o rostro"**. Android solo deja usar llaves de
+  acceso (WebAuthn) con biometría de clase 3: la huella casi siempre lo es, pero el rostro de casi
+  todos los Android (Samsung, Xiaomi, Motorola...) no, y por eso el sistema pedía el PIN del
+  celular. Ajustes > Seguridad ahora lo explica, y aclara que "github.io" en ese aviso es la
+  dirección de la app, no GitHub.
+- La llave se pide directo al propio celular (`transports: internal` y `hints: client-device`):
+  Android deja de ofrecer "usar otro dispositivo" o un código QR antes de la huella. Las llaves
+  activadas antes siguen sirviendo.
+
+### Ícono de la app instalada
+- **El manifiesto y los íconos se piden primero a la red.** Con caché primero, mientras el celular
+  no tocara "Actualizar", el service worker viejo le entregaba a Chrome el manifiesto viejo y el
+  ícono nunca cambiaba. Sin conexión siguen saliendo de la caché.
+- La app busca versiones nuevas también al volver a ella (como mucho cada 30 min): Android la deja
+  viva en segundo plano y antes solo se buscaban al recargarla.
+
+### Pruebas
+- La prueba de humo del flujo completo usaba una fecha fija y, pasados 30 días, la app borraba el
+  texto del mensaje no reconocido (como debe): ahora el mensaje llega "ayer".
+- Prueba unitaria de las opciones de WebAuthn (biometria.js: 67 % → 92 % de líneas).
+
 ## 6.2.0
 ### Android
 - **"Atrás" funciona como en una app nativa**: cierra la ventana abierta, vuelve a la pestaña

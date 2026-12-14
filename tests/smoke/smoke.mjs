@@ -108,10 +108,12 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
     '2026-11-07T07:58:12-05:00',
     'Bancolombia: Recibiste una transferencia por $116,500 de <img src=x onerror=alert(1)> EJEMPLO en tu cuenta **1234, el 01/11/2026 a las 14:23.',
   );
+  // Llega "ayer": con fecha fija, la app borraba el texto a los 30 días y la prueba fallaba.
+  const ayer = new Date(Date.now() - 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
   estado.agregar(
     'gmail',
     'g3',
-    '2026-11-07T07:58:12-05:00',
+    ayer,
     'Bancolombia: formato <b>desconocido</b> nunca visto',
   );
 

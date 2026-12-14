@@ -7,6 +7,9 @@ import {
   leerDatosAutenticador,
   verificarAsercion,
   nombreBiometria,
+  avisoBiometria,
+  activarBiometria,
+  desbloquearConBiometria,
 } from '../../js/services/biometria.js';
 import {
   aBase64,
@@ -114,7 +117,50 @@ test('biometría: DER con ceros a la izquierda y formatos raros', () => {
 test('biometría: el nombre que ve el usuario según el equipo', () => {
   assert.equal(nombreBiometria('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'Face ID');
   assert.equal(nombreBiometria('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)'), 'Touch ID');
-  assert.equal(nombreBiometria('Mozilla/5.0 (Linux; Android 15)'), 'huella o rostro');
+  // En Android no se promete el rostro: casi ningún rostro de Android sirve para WebAuthn.
+  assert.equal(nombreBiometria('Mozilla/5.0 (Linux; Android 15)'), 'huella');
+  assert.equal(nombreBiometria('Mozilla/5.0 (X11; Linux x86_64)'), 'huella o rostro');
+  assert.match(avisoBiometria('Mozilla/5.0 (Linux; Android 15)'), /PIN o patrón del celular/);
+  assert.equal(avisoBiometria('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), null);
+});
+
+test('biometría: la llave se pide al propio celular (sin QR ni "otro dispositivo")', async () => {
+  const a = await autenticador();
+  const loc = { hostname: RP, origin: ORIGEN };
+  const opciones = {};
+  const nav = {
+    credentials: {
+      create: async ({ publicKey }) => {
+        opciones.crear = publicKey;
+        return {
+          rawId: new Uint8Array([105, 183]).buffer,
+          response: {
+            getPublicKey: () => deBase64Url(a.guardada.clave).buffer,
+            getPublicKeyAlgorithm: () => -7,
+            getTransports: () => ['internal', 'hybrid'],
+          },
+        };
+      },
+      get: async ({ publicKey }) => {
+        opciones.pedir = publicKey;
+        return { response: await a.firmar(publicKey.challenge) };
+      },
+    },
+  };
+  const guardada = await activarBiometria({ nav, loc });
+  assert.deepEqual(opciones.crear.hints, ['client-device']);
+  assert.equal(opciones.crear.authenticatorSelection.authenticatorAttachment, 'platform');
+  assert.deepEqual(guardada.transportes, ['internal', 'hybrid']);
+  assert.equal(await desbloquearConBiometria(guardada, { nav, loc }), true);
+  assert.deepEqual(opciones.pedir.allowCredentials[0].transports, ['internal', 'hybrid']);
+  assert.deepEqual(opciones.pedir.hints, ['client-device']);
+  // Llaves activadas antes de 6.2.1 no guardaron transportes: se asume el propio equipo.
+  const vieja = { ...guardada };
+  delete vieja.transportes;
+  await desbloquearConBiometria(vieja, { nav, loc });
+  assert.deepEqual(opciones.pedir.allowCredentials[0].transports, ['internal']);
+  nav.credentials.get = async () => null;
+  await assert.rejects(desbloquearConBiometria(vieja, { nav, loc }), /Cancelado/);
 });
 
 test('copias: Base64 por trozos aguanta datos grandes (antes fallaba desde ~150 KB)', () => {

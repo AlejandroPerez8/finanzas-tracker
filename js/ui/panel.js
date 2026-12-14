@@ -21,6 +21,7 @@ import {
   activarBiometria,
   desbloquearConBiometria,
   nombreBiometria,
+  avisoBiometria,
 } from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
 import { avisoCaptura } from '../services/sync.js';
@@ -32,7 +33,7 @@ import {
   alternarProgramado,
 } from '../domain/programados.js';
 
-export const VERSION_APP = '6.2.0';
+export const VERSION_APP = '6.2.1';
 // PBKDF2-SHA256: 600.000 iteraciones (OWASP 2023). Los PIN creados antes de 6.2 usan 200.000 y se
 // rehacen con la cifra nueva la próxima vez que se escriben bien.
 const ITERACIONES_PIN = 600000;
@@ -875,6 +876,7 @@ export function crearPanelUI(ctx, ingesta) {
               h('button', { class: 'btn-ghost', onclick: guardarPin }, 'Activar PIN'),
             ),
         filaBiometria,
+        hayBiometria && avisoBiometria() ? h('p', { class: 'nota' }, avisoBiometria()) : null,
         h(
           'p',
           { class: 'nota' },
