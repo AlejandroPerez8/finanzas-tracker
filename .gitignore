@@ -10,3 +10,4 @@ backups/*.json
 !backups/*sintetico*.json
 tests/fixtures/bancolombia/reales/
 lighthouse/
+.lighthouseci/
