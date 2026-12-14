@@ -29,12 +29,32 @@ export const deBase64Url = (texto) => {
   return Uint8Array.from(atob(relleno), (c) => c.charCodeAt(0));
 };
 
-/** "Face ID" en equipos de Apple; en los demás, el nombre genérico. */
+/**
+ * "Face ID" en equipos de Apple. En Android se dice "huella": Android solo deja firmar llaves
+ * (WebAuthn) con biometría de clase 3. El rostro de casi todos los Android (Samsung, Xiaomi,
+ * Motorola...) es clase 2 y no cuenta, así que el sistema pide el PIN o patrón del celular.
+ */
 export function nombreBiometria(agente = globalThis.navigator?.userAgent ?? '') {
   if (/iPhone|iPad/.test(agente)) return 'Face ID';
   if (/Macintosh/.test(agente)) return 'Touch ID';
+  if (/Android/.test(agente)) return 'huella';
   return 'huella o rostro';
 }
+
+/** Lo que conviene saber antes de activarla en este equipo (o null si no hay nada que advertir). */
+export function avisoBiometria(agente = globalThis.navigator?.userAgent ?? '') {
+  if (!/Android/.test(agente)) return null;
+  return (
+    'En Android la verificación la hace el sistema, no la app: acepta la huella, y el rostro solo ' +
+    'en celulares con reconocimiento facial de seguridad alta (como los Pixel 8 o posteriores). Si ' +
+    'tu celular no lo tiene, Android pide el PIN o patrón del celular. La dirección que aparece en ' +
+    'ese aviso es la de la app (github.io), no GitHub pidiéndote nada.'
+  );
+}
+
+// La llave vive en el propio celular: decirlo evita que Android ofrezca "usar otro dispositivo"
+// (código QR) o un gestor de contraseñas antes de pedir la huella.
+const TRANSPORTES_LOCALES = ['internal'];
 
 /** ¿Este equipo tiene un autenticador con biometría o código propio? */
 export async function biometriaDisponible(win = globalThis) {
@@ -165,16 +185,19 @@ export async function activarBiometria({ nav = navigator, loc = location } = {})
       },
       timeout: 60000,
       attestation: 'none',
+      hints: ['client-device'],
     },
   });
   if (!credencial) throw new Error('No se pudo activar');
   const r = credencial.response;
   const clave = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
   const alg = typeof r.getPublicKeyAlgorithm === 'function' ? r.getPublicKeyAlgorithm() : ALG_ES256;
+  const transportes = typeof r.getTransports === 'function' ? r.getTransports() : [];
   return {
     id: aBase64Url(credencial.rawId),
     ...(clave ? { clave: aBase64Url(clave) } : {}),
     alg,
+    transportes: transportes?.length ? transportes : TRANSPORTES_LOCALES,
     creada: new Date().toISOString(),
   };
 }
@@ -186,9 +209,16 @@ export async function desbloquearConBiometria(guardada, { nav = navigator, loc =
     publicKey: {
       challenge: desafio,
       rpId: loc.hostname,
-      allowCredentials: [{ type: 'public-key', id: deBase64Url(guardada.id) }],
+      allowCredentials: [
+        {
+          type: 'public-key',
+          id: deBase64Url(guardada.id),
+          transports: guardada.transportes ?? TRANSPORTES_LOCALES,
+        },
+      ],
       userVerification: 'required',
       timeout: 60000,
+      hints: ['client-device'],
     },
   });
   if (!asercion) throw new Error('Cancelado');
