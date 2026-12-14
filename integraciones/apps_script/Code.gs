@@ -113,6 +113,7 @@ function despachar_(p) {
   if (p.action === 'backup_list') return accionListarCopias_();
   if (p.action === 'backup_get') return accionLeerCopia_(p);
   if (p.action === 'avisos_put') return accionGuardarAvisos_(p);
+  if (p.action === 'avisos_prueba') return accionAvisoPrueba_();
   throw new ErrorApi_('bad_request');
 }
 
@@ -325,6 +326,28 @@ function accionGuardarAvisos_(p) {
   });
   PropertiesService.getScriptProperties().setProperty('AVISOS_CDT', JSON.stringify(limpios));
   return { ok: true, guardados: limpios.length };
+}
+
+/**
+ * Correo de prueba (6.4.1): confirma que los avisos llegan, sin esperar a que venza un CDT.
+ * Como mucho uno cada 5 minutos. Devuelve la dirección enmascarada (j***@gmail.com).
+ */
+function accionAvisoPrueba_() {
+  const props = PropertiesService.getScriptProperties();
+  const ultima = Date.parse(props.getProperty('AVISO_PRUEBA') || '');
+  if (ultima && Date.now() - ultima < 5 * 60000) throw new ErrorApi_('rate_limited');
+  const para = correoAvisos_();
+  if (!para) throw new ErrorApi_('not_found');
+  GmailApp.sendEmail(
+    para,
+    'Finanzas: correo de prueba de los avisos de CDT',
+    'Si lees esto, los avisos de vencimiento de tus CDT te van a llegar a este correo.\n\n' +
+      'Si llegó a spam, márcalo como "No es spam" para que los avisos reales lleguen a tu bandeja.\n\n' +
+      '— Finanzas Tracker (lo envía tu propio script de Google).'
+  );
+  props.setProperty('AVISO_PRUEBA', ahoraIso_());
+  const partes = para.split('@');
+  return { ok: true, para: partes[0].slice(0, 1) + '***@' + (partes[1] || '') };
 }
 
 /** Días entre hoy (en Bogotá) y `fecha`. */

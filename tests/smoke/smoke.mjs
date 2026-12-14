@@ -1049,6 +1049,10 @@ prueba('avisos de CDT por correo: el script recibe nombre y fecha, nunca montos'
   assert.deepEqual(Object.keys(estado.avisos[0]).sort(), ['fecha', 'id', 'nombre']);
   assert.equal(estado.avisos[0].nombre, 'Banco Aviso');
   assert.ok(!JSON.stringify(estado.avisos).includes('4321000') && !JSON.stringify(estado.avisos).includes('9.75'));
+  // Correo de prueba: confirma que los avisos llegan sin esperar un vencimiento.
+  await p.click('#avisoPruebaBtn');
+  await p.waitForSelector('text=Correo de prueba enviado a y***@ejemplo.com');
+  assert.equal(estado.pruebasAviso, 1);
   // Al apagarlos, el script recibe una lista vacía.
   await p.uncheck('#avisosCdtSwitch');
   for (let i = 0; i < 50 && estado.avisos.length; i++) await p.waitForTimeout(100);

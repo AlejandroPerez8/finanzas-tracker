@@ -1,5 +1,11 @@
 # Cambios
 
+## 6.4.1
+- **"Enviar correo de prueba"** en Avisos de CDT por correo: el script te escribe en el momento,
+  así sabes que los avisos llegan (y si caen en spam) sin esperar a que venza un CDT. Como mucho
+  uno cada 5 minutos; la app muestra a qué dirección salió, enmascarada (j***@gmail.com).
+- Hay que pegar el `Code.gs` nuevo y volver a implementarlo.
+
 ## 6.4.0
 ### Nuevo
 - **Simulador de escalera de CDT** (Ahorro > Inversiones): repartes un monto en varios CDT que

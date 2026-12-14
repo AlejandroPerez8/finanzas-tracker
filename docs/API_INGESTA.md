@@ -8,7 +8,7 @@ Base: `https://script.google.com/macros/s/<ID>/exec`. Siempre usar `fetch(url, {
 
 ```
 POST <base>   Content-Type: text/plain;charset=utf-8
-{ "token": "T", "action": "ping" | "pending" | "ack" | "backup_put" | "backup_list" | "backup_get" | "avisos_put", ... }
+{ "token": "T", "action": "ping" | "pending" | "ack" | "backup_put" | "backup_list" | "backup_get" | "avisos_put" | "avisos_prueba", ... }
 ```
 
 `text/plain` evita el preflight de CORS, que Apps Script no responde. **Desde 6.1 no hay modo GET:**
@@ -77,6 +77,10 @@ El disparador diario de las 3 a. m. (`purgarTexto`) escribe un correo a tu propi
 CDT le faltan 7 días, 1 día o es el día del vencimiento, una sola vez por cada uno. La dirección es
 la propiedad opcional `CORREO_AVISOS` o, si no existe, el remitente de tu último correo enviado: así
 no hace falta el permiso para leer tu perfil. Enviar usa el permiso de Gmail que el script ya tiene.
+
+`{ "action": "avisos_prueba" }` → `{ "ok": true, "para": "j***@gmail.com" }` manda un correo de
+prueba en el momento (6.4.1). Uno cada 5 minutos como máximo (`rate_limited`); `not_found` si no
+hay dirección.
 
 ## Errores
 `{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" | "use_post" | "not_found" | "too_large" | "not_encrypted" }`

@@ -149,6 +149,7 @@ export function crearCliente({
     },
     // Avisos de CDT (6.4): reemplaza la lista entera, así que reintentar es seguro.
     avisos: (vencimientos) => llamar({ action: 'avisos_put', vencimientos }),
+    avisoPrueba: () => llamar({ action: 'avisos_prueba' }),
   };
 }
 

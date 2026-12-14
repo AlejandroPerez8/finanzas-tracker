@@ -1,5 +1,5 @@
 // Offline primero: la app completa queda en caché. VERSION y APP_SHELL los escribe "npm run release -- x.y.z".
-const VERSION = '6.4.0';
+const VERSION = '6.4.1';
 const CACHE_NAME = `finanzas-tracker-${VERSION}`;
 const APP_SHELL = [
   './',

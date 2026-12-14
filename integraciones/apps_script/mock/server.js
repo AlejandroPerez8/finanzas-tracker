@@ -23,7 +23,12 @@ const TIPOS = {
 export const TOKEN_MOCK = 'token-de-prueba-local-0123456789abcdef';
 
 /** Crea el servidor con estado propio, para que cada prueba quede aislada. */
-export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinuto = Infinity, raiz = RAIZ } = {}) {
+export function crearMock({
+  token = TOKEN_MOCK,
+  servirApp = false,
+  limitePorMinuto = Infinity,
+  raiz = RAIZ,
+} = {}) {
   const filas = [];
   let peticiones = 0;
   const estado = {
@@ -131,6 +136,10 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
       return { ok: true, id, nombre: q.nombre, bytes: contenido.length, guardadas: estado.copias.length };
     }
     if (accion === 'backup_list') return { ok: true, copias: resumenCopias() };
+    if (accion === 'avisos_prueba') {
+      estado.pruebasAviso = (estado.pruebasAviso ?? 0) + 1;
+      return { ok: true, para: 'y***@ejemplo.com' };
+    }
     if (accion === 'avisos_put') {
       if (!Array.isArray(q.vencimientos)) return { ok: false, error: 'bad_request' };
       estado.avisos = q.vencimientos.map(({ id, nombre, fecha }) => ({ id, nombre, fecha }));
