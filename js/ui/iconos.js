@@ -59,13 +59,3 @@ export function icono(nombre) {
   }
   return svg;
 }
-
-/** El mismo icono como texto HTML, para las plantillas de app.js. Solo usa valores de este archivo. */
-export function iconoHtml(nombre) {
-  const attrs = (o) =>
-    Object.entries(o)
-      .map(([k, v]) => `${k}="${v}"`)
-      .join(' ');
-  const hijos = (ICONOS[nombre] ?? []).map(([etiqueta, a]) => `<${etiqueta} ${attrs(a)}/>`).join('');
-  return `<svg ${attrs(ATRIBUTOS)}>${hijos}</svg>`;
-}

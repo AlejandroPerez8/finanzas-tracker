@@ -9,3 +9,5 @@ integraciones/apps_script/Secreto.gs
 backups/*.json
 !backups/*sintetico*.json
 tests/fixtures/bancolombia/reales/
+lighthouse/
+.lighthouseci/

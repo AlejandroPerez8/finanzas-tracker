@@ -83,6 +83,8 @@ function crearNavegacion(alCambiar) {
     document.querySelectorAll('[data-tab]').forEach((el) => {
       el.classList.toggle('oculto-tab', el.dataset.tab !== actual);
     });
+    // Desde aquí manda .oculto-tab; antes, el CSS ya mostraba solo Inicio (sin salto al abrir).
+    document.documentElement.classList.add('pestanas-listas');
     for (const [id, { boton }] of botones) {
       if (id === actual) boton.setAttribute('aria-current', 'page');
       else boton.removeAttribute('aria-current');
@@ -183,6 +185,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ojo.setAttribute('aria-pressed', String(!!datos.settings.discreto));
     ojo.setAttribute('aria-label', datos.settings.discreto ? 'Mostrar cifras' : 'Ocultar cifras');
     copias.renderRecordatorio();
+    copias.renderNube();
     instalar.render();
     panel.renderHoy();
     panel.renderPanel();
@@ -232,6 +235,10 @@ export async function iniciarInterfaz(interfaz, ctx) {
   bloquearAlVolver(panel, () => registrarProgramados(ctx));
   // Después del PIN: el aviso nombra el cobro y no debe verse con la app bloqueada.
   await registrarProgramados(ctx);
+  // Primer pintado completo y, recién ahí, se muestra el contenido (sin saltos al abrir; ver
+  // css/styles.css). Antes de esto nada dentro de #principal puede recibir el foco.
+  ctx.renderAll();
+  document.documentElement.classList.add('app-lista');
   // Atajo del ícono en Android (mantener presionado → "Registrar rápido").
   if (new URLSearchParams(location.search).has('rapido')) {
     window.history.replaceState(window.history.state, '', location.pathname);

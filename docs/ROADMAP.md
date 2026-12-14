@@ -1,6 +1,9 @@
 # Hoja de ruta
 - Backend FastAPI opcional: empuje en tiempo real y clave de IA fuera del cliente.
-- Migrar las plantillas de `js/app.js` a `js/ui/dom.js` por partes, cuando cada pantalla se toque por otra razón (`'unsafe-inline'` ya se eliminó en 5.1). Hecho en 6.1: copias de seguridad (`js/ui/copias.js`) e instalación (`js/ui/instalar.js`).
+- ~~Migrar las plantillas de `js/app.js` a `js/ui/dom.js`~~ (6.3: ya no queda ningún `innerHTML` con datos). Siguiente paso natural: partir `js/app.js` en módulos por pantalla, como `js/ui/`.
+- ~~Copias que no dependan de acordarse~~ (6.3: copia automática cifrada en tu Google).
+- Publicar en Cloudflare Pages para tener cabeceras de seguridad reales (todo listo: [Dominio propio](DOMINIO_PROPIO.md)).
+- Minificar el JavaScript al publicar: es lo que queda para bajar el LCP de 2,6 s en 4G lento (Lighthouse), sin cambiar cómo se programa.
 - Simulador de laddering de CDT (la especificación lo daba por existente, pero no estaba).
 - Sugerencia de categoría por IA, una vez exista un backend.
 - ~~WebAuthn además del PIN~~ (6.1: Face ID / huella). El cifrado de la base local se descartó por ahora (ver docs/SEGURIDAD.md): solo tendría sentido con una frase de paso larga, no con el PIN.

@@ -36,7 +36,7 @@ const navegador = {
   MutationObserver: 'readonly',
 };
 export default [
-  { ignores: ['node_modules/', 'coverage/', 'js/app.js'] },
+  { ignores: ['node_modules/', 'coverage/'] },
   {
     files: ['**/*.js', '**/*.mjs'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: navegador },

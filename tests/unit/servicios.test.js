@@ -300,11 +300,11 @@ test('ingesta: retiro va a la cuenta de efectivo y no es gasto', () => {
 });
 
 const RETIRO_REAL =
-  'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **2436 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
+  'Bancolombia: Retiraste $150.000,00 en CAJERO_PLAZA3 de tu T.Deb **5678 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
 
 test('retiro real con T.Deb: se asocia por los dígitos de la tarjeta débito y se confirma solo', () => {
   const d = base();
-  d.accounts[0].ultimos4Debito = '2436';
+  d.accounts[0].ultimos4Debito = '5678';
   d.accounts.push({ id: 'e', name: 'Efectivo', tipo: 'efectivo', startBalance: 0 });
   const r = procesarMensaje(d, msg('rr1', RETIRO_REAL, 'manual'), ctx);
   assert.equal(r.resultado, 'confirmado');
@@ -312,7 +312,7 @@ test('retiro real con T.Deb: se asocia por los dígitos de la tarjeta débito y 
   assert.equal(mov.type, 'transferencia');
   assert.equal(mov.accountId, 'a');
   assert.equal(mov.cuentaDestinoId, 'e');
-  assert.equal(mov.comercio, 'METR BELLO6');
+  assert.equal(mov.comercio, 'CAJERO PLAZA3');
   assert.equal(mov.date, '2026-10-28');
   assert.equal(mov.hora, '18:14');
   // Banco baja, efectivo sube, y no cuenta como gasto del mes.
@@ -334,7 +334,7 @@ test('retiro real sin dígitos de débito registrados queda en revisión, no en 
 
 test('retiro real sin cuenta de efectivo queda en revisión', () => {
   const d = base();
-  d.accounts[0].ultimos4Debito = '2436';
+  d.accounts[0].ultimos4Debito = '5678';
   const r = procesarMensaje(d, msg('rr1', RETIRO_REAL, 'manual'), ctx);
   assert.equal(r.resultado, 'pendiente');
 });
@@ -346,7 +346,7 @@ test('al confirmar a mano un retiro con T.Deb desconocida, la cuenta aprende eso
   assert.equal(r1.resultado, 'pendiente');
   confirmar(d, r1.movimientoId, { accountId: 'a', cuentaDestinoId: 'e' });
   assert.equal(d.accounts[0].ultimos4, '1234', 'no pisa los dígitos de la cuenta');
-  assert.equal(d.accounts[0].ultimos4Debito, '2436');
+  assert.equal(d.accounts[0].ultimos4Debito, '5678');
   assert.equal(d.accounts[1].ultimos4Debito, undefined, 'el efectivo no aprende dígitos');
   const otro = RETIRO_REAL.replace('28/10/2026', '30/10/2026');
   assert.equal(procesarMensaje(d, msg('rr2', otro, 'manual'), ctx).resultado, 'confirmado');

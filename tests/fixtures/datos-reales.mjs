@@ -69,7 +69,7 @@ export function datosReales({ cantidadExtra = 0 } = {}) {
         date: `${m}-12`,
         accountId: 'ban',
         cuentaDestinoId: 'efe',
-        comercio: 'METR BELLO6',
+        comercio: 'CAJERO PLAZA3',
       });
       tx.push({
         ...base,
@@ -126,7 +126,7 @@ export function datosReales({ cantidadExtra = 0 } = {}) {
     hora: '18:14',
     accountId: null,
     cuentaDestinoId: 'efe',
-    comercio: 'METR BELLO6',
+    comercio: 'CAJERO PLAZA3',
     origen: 'gmail',
     estado: 'pendiente_revision',
     ultimos4: '9999',
@@ -173,7 +173,7 @@ export function datosReales({ cantidadExtra = 0 } = {}) {
         type: 'Ahorros',
         startBalance: 2500000,
         ultimos4: '1234',
-        ultimos4Debito: '2436',
+        ultimos4Debito: '5678',
       },
       { id: 'efe', name: 'Efectivo', type: 'Efectivo', startBalance: 50000 },
       { id: 'neq', name: 'Nequi', type: 'Digital', startBalance: 180000 },

@@ -37,8 +37,9 @@ export function tablasPowerBi(datos, hoy) {
     origen: t.origen ?? 'manual',
     es_cuota: t.esCuota ? 1 : 0,
   }));
-  const fechas = tx
-    .map((t) => t.date)
+  // El calendario cubre lo que se exporta: un pendiente o descartado no lo estira.
+  const fechas = movimientos
+    .map((m) => m.fecha)
     .filter(Boolean)
     .sort();
   const calendario = [];

@@ -1,3 +1,5 @@
+> Documento histórico: Bitácora de la versión 5.0 (nov. 2026). Ya no describe el estado actual; para eso, [README](../../README.md) y [CHANGELOG](../../CHANGELOG.md).
+
 # Bitácora
 
 ## Estado: todas las fases implementadas (2026-11-07)
@@ -32,4 +34,4 @@
 Los agentes solo imprimieron texto, sin acceso de escritura, y nunca recibieron tokens ni datos reales.
 
 ## Pendientes
-Ver `docs/RESUMEN_FINAL.md` y `docs/PREGUNTAS_PENDIENTES.md`.
+Ver [RESUMEN_5.0.md](RESUMEN_5.0.md) y [PREGUNTAS_PENDIENTES.md](../PREGUNTAS_PENDIENTES.md).

@@ -1,3 +1,5 @@
+> Documento histórico: Resumen de la noche de la versión 5.0 (nov. 2026). Ya no describe el estado actual; para eso, [README](../../README.md) y [CHANGELOG](../../CHANGELOG.md).
+
 # Resumen final
 
 ## Qué se logró

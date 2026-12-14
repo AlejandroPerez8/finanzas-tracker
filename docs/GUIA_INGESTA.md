@@ -31,16 +31,33 @@ Gmail. La app sigue funcionando con un script anterior, pero para dejarlo al dí
    Editar la implementación existente conserva la misma URL; crear una nueva cambiaría la URL.
 3. No hace falta volver a ejecutar `instalar()` ni cambiar el token.
 
+## 5b. Copia automática en tu Google (6.3)
+Con el script conectado, la app puede guardar cada semana una copia **cifrada** de todos tus datos
+en la pestaña "Copias" de la misma hoja. No pide ningún permiso nuevo a Google.
+1. Actualiza el script como en el paso 5 (hace falta el `Code.gs` de la 6.3).
+2. En la app: **Más > Recordatorios y copias > Copia automática en tu Google**.
+3. Escribe una frase de al menos 12 caracteres y pulsa **Guardar frase**. **Anótala en un lugar
+   seguro** (por ejemplo, tu gestor de contraseñas): sin ella, la copia no se puede abrir en otro
+   celular, y nadie, ni tú ni Google, la puede recuperar.
+4. La primera copia se hace de inmediato; después, cada 7 días al abrir la app. Se guardan las 4
+   más recientes.
+
+**En un celular nuevo:** instala la app, conecta la ingesta (paso 2), pulsa **Ver copias
+guardadas**, escribe la frase y elige **Restaurar**. Conserva la conexión con el script del celular
+nuevo.
+
 ## 6. Problemas comunes
 - **"Token incorrecto":** se copió mal o se rotó.
 - **"El script respondió una página":** esa no es la URL del despliegue. Debe terminar en `/exec`.
 - **No llegan los correos:** el script revisa cada 10 minutos, y solo mensajes de los últimos 7 días con remitente del banco. Revisa también que estén en esa cuenta y no en Spam.
 - **Mensaje en "No reconocidos":** el banco usó un formato nuevo. Elige el tipo y pulsa **Enseñar a la app**.
 - **Movimiento sin cuenta:** escribe los últimos 4 dígitos de la cuenta o tarjeta.
+- **"Tu script de Google es de una versión anterior":** la copia automática necesita el `Code.gs` de la 6.3 (paso 5).
+- **"Clave incorrecta o archivo dañado" al restaurar:** la frase no es la misma con la que se hizo esa copia. Si cambiaste la frase, las copias anteriores siguen abriendo con la vieja.
 
 ## 7. Qué permisos pide Google
 - **Gmail:** Google lo muestra como acceso completo (leer, enviar y borrar), porque su servicio no ofrece un permiso menor que permita etiquetar. El código solo busca correos del banco, los lee y les pone la etiqueta `FINANZAS_PROCESADO`. Puedes revisarlo en el editor. Si quieres limitar el riesgo, usa una cuenta dedicada con reenvío.
-- **Hojas de cálculo:** guarda los mensajes en una hoja privada.
+- **Hojas de cálculo:** guarda los mensajes en una hoja privada y, desde 6.3, las copias cifradas en otra pestaña de esa misma hoja.
 - **Ejecución automática:** permite revisar el correo sin que tengas que hacer nada.
 
 Para retirar todo: en `myaccount.google.com/permissions`, quita el acceso y borra el proyecto en script.google.com.

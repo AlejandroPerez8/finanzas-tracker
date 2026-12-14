@@ -79,7 +79,7 @@ function asociar(parseado, regla, datos) {
     // Si los dígitos ya identifican la tarjeta, no dicen nada sobre la cuenta.
     const digitosCuenta = tarjeta ? null : ultimos4;
     // Los mensajes traen a veces los dígitos de la cuenta y a veces los de la tarjeta débito
-    // ("T.Deb **2436" en compras y retiros): ambos identifican la misma cuenta.
+    // ("T.Deb **5678" en compras y retiros): ambos identifican la misma cuenta.
     const porUltimos = digitosCuenta
       ? cuentasBanco.find((a) => digitosDeCuenta(a).includes(digitosCuenta))
       : null;

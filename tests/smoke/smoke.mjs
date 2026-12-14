@@ -351,13 +351,13 @@ prueba('duplicar un movimiento del banco crea una copia manual que sí se concil
   await p.fill('#accName', 'Ahorros');
   await p.fill('#accBalance', '500000');
   await p.fill('#accUltimos4', '1234');
-  await p.fill('#accUltimos4Debito', '2436');
+  await p.fill('#accUltimos4Debito', '5678');
   await p.click('#addAccBtn');
   await tab(p, 'Movs');
   const hoy = await p.inputValue('#txDate');
   const [a, m, d] = hoy.split('-');
   const alerta = (comercio) =>
-    `Bancolombia: Compraste $18.000,00 en ${comercio} con tu T.Deb **2436, el ${d}/${m}/${a} a las 12:30.`;
+    `Bancolombia: Compraste $18.000,00 en ${comercio} con tu T.Deb **5678, el ${d}/${m}/${a} a las 12:30.`;
   await p.locator('.subtab', { hasText: 'Importar' }).click();
   await p.getByLabel('Mensajes del banco').fill(alerta('ALMUERZO EJEMPLO'));
   await p.getByRole('button', { name: 'Importar mensajes' }).click();
@@ -874,6 +874,167 @@ prueba('copia cifrada grande (~700 movimientos): se descarga, se abre y apaga el
   await p.waitForFunction(() => !document.querySelector('#vistaCopia .recordatorio-copia'));
   assert.ok((await datos(p)).settings.ultimaCopia, 'anotó la fecha de la copia');
   await contexto.close();
+});
+
+prueba('bolsillo, meta, CDT, edición y reportes se arman sin HTML (también reportes viejos)', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Banco <b>uno</b>');
+  await p.fill('#accBalance', '2000000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+
+  // Bolsillo: crear, abonar y editar.
+  await p.click('#pocketFormToggle');
+  await p.fill('#pocketName', 'Viaje <img src=x>');
+  await p.fill('#pocketBalance', '0');
+  await p.click('#addPocketBtn');
+  const bolsillo = p.locator('.pocket-row').first();
+  await bolsillo.locator('summary').click();
+  await bolsillo.locator('.mini-amt-input').fill('150000');
+  await bolsillo.locator('.mini-abono-btn').click();
+  await p.waitForFunction(() => document.querySelector('.pocket-row .bal')?.textContent.includes('150.000'));
+  assert.equal(await p.locator('.pocket-row img').count(), 0, 'el nombre se ve como texto');
+  assert.match(await bolsillo.locator('.name').textContent(), /Viaje <img src=x>/);
+  await p.locator('.pocket-row').first().locator('summary').click();
+  await p.locator('.pocket-row .pocket-edit-btn').first().click();
+  assert.equal(await p.inputValue('#editPocketName'), 'Viaje <img src=x>');
+  await p.fill('#editPocketName', 'Viaje a Brasil');
+  await p.click('#editModalSaveBtn');
+  await p.waitForSelector('.pocket-row >> text=Viaje a Brasil');
+
+  // Meta que cuenta el bolsillo, con plan mensual, abono y edición.
+  await p.click('#goalFormToggle');
+  await p.fill('#goalName', 'Brasil');
+  await p.fill('#goalTarget', '3000000');
+  await p.fill('#goalDate', '2027-06-30');
+  await p.check('.goal-pocket-check');
+  await p.click('#addGoalBtn');
+  const meta = p.locator('.goal-card').first();
+  await meta.waitFor();
+  assert.match(await meta.textContent(), /150\.000.*de.*3\.000\.000/s);
+  assert.match(await meta.locator('.goal-plan').textContent(), /Necesitas ahorrar|Vas bien|Ajustado|En riesgo/);
+  assert.equal(await meta.locator('.goal-progress-fill').evaluate((e) => e.style.width), '5%');
+  await meta.locator('details.detalle summary').click();
+  await meta.locator('.mini-amt-input').fill('50000');
+  await meta.locator('.mini-abono-btn').click();
+  await p.waitForFunction(() => document.querySelector('.goal-card')?.textContent.includes('200.000'));
+  await p.locator('.goal-card .goal-edit-btn').click();
+  assert.equal(await p.isChecked('.edit-goal-pocket-check'), true, 'el bolsillo sigue elegido');
+  assert.equal(await p.inputValue('#editGoalTarget'), '3000000');
+  await p.click('#editModalCancelBtn');
+
+  // CDT con su proyección neta y edición.
+  await p.click('#invFormToggle');
+  await p.fill('#invEntity', 'Banco CDT');
+  await p.fill('#invAmount', '1000000');
+  await p.fill('#invRate', '10');
+  await p.fill('#invTerm', '12');
+  await p.click('#addInvBtn');
+  const cdt = p.locator('.inv-card').first();
+  await cdt.waitFor();
+  assert.match(await cdt.textContent(), /Recibirás al vencimiento \(neto\)\$\s?1\.09\d\.\d{3}/);
+  await cdt.locator('.inv-edit-btn').click();
+  assert.equal(await p.inputValue('#editInvRate'), '10');
+  await p.click('#editModalCancelBtn');
+
+  // Reporte: el análisis local sale con títulos, viñetas y negritas reales, sin "**".
+  await tab(p, 'Más');
+  await p.click('#genReportBtn');
+  const reporte = p.locator('.report-card .ai-box').first();
+  await reporte.waitFor();
+  assert.equal(await reporte.locator('h3').first().textContent(), 'Diagnóstico del mes');
+  assert.ok((await reporte.locator('li').count()) >= 1);
+  assert.ok((await reporte.locator('b').count()) >= 1);
+  assert.ok(!(await reporte.textContent()).includes('**'));
+
+  // Un reporte guardado por una versión vieja (HTML) se rehace como texto, sin ejecutar nada.
+  await p.evaluate(
+    () =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onsuccess = () => {
+          const st = r.result.transaction('kv', 'readwrite').objectStore('kv');
+          const g = st.get('finance-data');
+          g.onsuccess = () => {
+            const d = JSON.parse(g.result);
+            d.reports.push({
+              id: 'viejo',
+              monthKey: '2026-01',
+              income: 1000000,
+              expense: 400000,
+              balance: 600000,
+              savingsRate: 60,
+              byCategory: { Comida: 400000 },
+              aiHtml: '<img src=x onerror="window.__inyectado=1"><p>viejo</p>',
+            });
+            st.put(JSON.stringify(d), 'finance-data').onsuccess = res;
+          };
+        };
+      }),
+  );
+  await p.reload();
+  await tab(p, 'Más');
+  await p.waitForSelector('.report-card >> text=Análisis local (sin IA)');
+  assert.equal(await p.locator('#reportsList img').count(), 0);
+  assert.equal(await p.evaluate(() => window.__inyectado), undefined);
+  assert.equal(await p.locator('#reportsList p', { hasText: 'viejo' }).count(), 0);
+  await contexto.close();
+});
+
+prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro celular', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  estado.copias = [];
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Cuenta Secreta Nube');
+  await p.fill('#accBalance', '777000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+  await tab(p, 'Más');
+  await p.waitForSelector('#vistaCopiaNube >> text=Conecta primero');
+  await p.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await p.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await p.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await p.waitForSelector('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]');
+  await p.fill('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]', 'corta');
+  await p.click('#guardarFraseNube');
+  await p.waitForSelector('text=al menos 12');
+  await p.fill('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]', 'frase de prueba larga');
+  await p.click('#guardarFraseNube');
+  // Al guardar la frase se activa y hace la primera copia sola.
+  await p.waitForFunction(() => document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: '));
+  await p.waitForFunction(() => !document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: nunca'));
+  assert.equal(estado.copias.length, 1);
+  const guardado = estado.copias[0].contenido;
+  assert.ok(!guardado.includes('Cuenta Secreta Nube') && !guardado.includes('777000'), 'llega cifrada');
+  const d = await datos(p);
+  assert.ok(d.settings.copiaNube.ultima && d.settings.ultimaCopia, 'anota la fecha');
+  await contexto.close();
+
+  // "Otro celular": navegador limpio, sin la frase guardada.
+  const otro = await nuevaPagina();
+  const q = otro.pagina;
+  await q.goto(BASE);
+  await tab(q, 'Más');
+  await q.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await q.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await q.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await q.click('#vistaCopiaNube button:has-text("Ver copias guardadas")');
+  await q.waitForSelector('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.fill('#vistaCopiaNube input[aria-label="Frase para abrir la copia"]', 'frase equivocada!!');
+  await q.click('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.waitForSelector('text=Clave incorrecta');
+  await q.fill('#vistaCopiaNube input[aria-label="Frase para abrir la copia"]', 'frase de prueba larga');
+  await q.click('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.click('#confirmOkBtn');
+  await tab(q, 'Ahorro');
+  await q.waitForSelector('.acc-row >> text=Cuenta Secreta Nube');
+  assert.equal((await datos(q)).settings.ingesta.token, TOKEN_MOCK, 'conserva la conexión de este celular');
+  await otro.contexto.close();
 });
 
 prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda el PIN', async () => {
