@@ -11,22 +11,33 @@ import { createHash } from 'node:crypto';
 const CODIGO = readFileSync(new URL('../../integraciones/apps_script/Code.gs', import.meta.url), 'utf8');
 const TOKEN = 't'.repeat(48);
 
-function crearHoja() {
-  const celdas = [
-    ['rowId', 'source', 'messageId', 'receivedAt', 'senderTag', 'textoRelevante', 'estado', 'ackEn'],
-  ];
+function crearHoja(
+  encabezado = [
+    'rowId',
+    'source',
+    'messageId',
+    'receivedAt',
+    'senderTag',
+    'textoRelevante',
+    'estado',
+    'ackEn',
+  ],
+) {
+  const celdas = [encabezado];
   const rango = (r, c, nr = 1, nc = 1) => ({
     getValues: () => celdas.slice(r - 1, r - 1 + nr).map((f) => f.slice(c - 1, c - 1 + nc)),
     setValues: (v) =>
       v.forEach((fila, i) => {
-        celdas[r - 1 + i] ??= Array(8).fill('');
+        celdas[r - 1 + i] ??= Array(Math.max(8, celdas[0].length)).fill('');
         // Como en Sheets: el apóstrofo inicial marca texto y no queda en el valor.
         fila.forEach(
           (x, j) => (celdas[r - 1 + i][c - 1 + j] = typeof x === 'string' ? x.replace(/^'/, '') : x),
         );
       }),
     setValue: (x) => (celdas[r - 1][c - 1] = x),
-    setNumberFormat: () => {},
+    setNumberFormat() {
+      return this;
+    },
     clearContent: () => {
       for (let i = 0; i < nr; i++)
         for (let j = 0; j < nc; j++) if (celdas[r - 1 + i]) celdas[r - 1 + i][c - 1 + j] = '';
@@ -40,6 +51,8 @@ function crearHoja() {
       return n;
     },
     getRange: rango,
+    setFrozenRows() {},
+    deleteRows: (desde, cuantas) => celdas.splice(desde - 1, cuantas),
     // appendRow escribe después de la última fila con datos, como en Sheets.
     appendRow(fila) {
       const n = this.getLastRow();
@@ -54,6 +67,11 @@ function cargarScript({ correos = [] } = {}) {
     ['TOKEN', TOKEN],
   ]);
   const hoja = crearHoja();
+  const hojas = { Ingesta: hoja };
+  const libro = {
+    getSheetByName: (n) => hojas[n] ?? null,
+    insertSheet: (n) => (hojas[n] = crearHoja([])),
+  };
   const ctx = {
     PropertiesService: {
       getScriptProperties: () => ({
@@ -61,7 +79,7 @@ function cargarScript({ correos = [] } = {}) {
         setProperty: (k, v) => props.set(k, v),
       }),
     },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: () => hoja }) },
+    SpreadsheetApp: { openById: () => libro },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
     ContentService: {
@@ -91,7 +109,7 @@ function cargarScript({ correos = [] } = {}) {
   const correo = (text, receivedAt) => ({
     rowId: ctx.agregarFila_('gmail', `m_${++n}`, new Date(receivedAt), 'bancolombia', text),
   });
-  return { ctx, hoja, props, post, correo };
+  return { ctx, hoja, hojas, props, post, correo };
 }
 
 test('Apps Script: ping, pending y ack por POST con el token en el cuerpo', () => {
@@ -249,4 +267,52 @@ test('Apps Script: la captura escribe todo en lote, sin repetir lo ya capturado'
     s.hoja.celdas.slice(1, 4).map((f) => f[0]),
     ['r_000001', 'r_000002', 'r_000003'],
   );
+});
+
+test('Apps Script: copias cifradas en trozos, una por día y solo las últimas 4', () => {
+  const s = cargarScript();
+  const paquete = (relleno) =>
+    JSON.stringify({ formato: 'finanzas-cifrado-v1', sal: 'c2Fs', iv: 'aXY=', datos: relleno });
+  // Más grande que una celda (50.000): se parte y se vuelve a unir igual.
+  const grande = paquete('x'.repeat(120000));
+  const r = s.post({ action: 'backup_put', nombre: 'finanzas-2026-12-01.cifrado.json', contenido: grande });
+  assert.equal(r.ok, true);
+  assert.equal(r.bytes, grande.length);
+  assert.equal(s.hojas.Copias.celdas.length - 1, 3, 'tres trozos');
+  assert.equal(s.post({ action: 'backup_get', id: r.id }).contenido, grande);
+
+  // Mismo día: reemplaza.
+  const r2 = s.post({
+    action: 'backup_put',
+    nombre: 'finanzas-2026-12-01.cifrado.json',
+    contenido: paquete('y'),
+  });
+  assert.equal(s.post({ action: 'backup_list' }).copias.length, 1);
+  assert.equal(s.post({ action: 'backup_get', id: r.id }).error, 'not_found');
+  assert.equal(JSON.parse(s.post({ action: 'backup_get', id: r2.id }).contenido).datos, 'y');
+
+  for (const dia of ['02', '03', '04', '05', '06'])
+    s.post({ action: 'backup_put', nombre: `finanzas-2026-12-${dia}.cifrado.json`, contenido: paquete(dia) });
+  const lista = s.post({ action: 'backup_list' }).copias;
+  assert.equal(lista.length, 4, 'conserva solo las últimas 4');
+  assert.ok(!lista.some((c) => c.nombre.includes('12-01')), 'la más vieja se borró');
+  assert.equal(s.hojas.Copias.celdas.length - 1, 4, 'sin filas huérfanas');
+  for (const c of lista)
+    assert.equal(
+      JSON.parse(s.post({ action: 'backup_get', id: c.id }).contenido).formato,
+      'finanzas-cifrado-v1',
+    );
+
+  // Nunca guarda datos legibles, nombres raros ni sin token.
+  const plano = JSON.stringify({ accounts: [], transactions: [] });
+  assert.equal(
+    s.post({ action: 'backup_put', nombre: 'finanzas-2026-12-07.cifrado.json', contenido: plano }).error,
+    'not_encrypted',
+  );
+  assert.equal(
+    s.post({ action: 'backup_put', nombre: '../otra.json', contenido: paquete('z') }).error,
+    'bad_request',
+  );
+  assert.equal(s.post({ action: 'backup_list', token: 'x'.repeat(48) }).error, 'unauthorized');
+  assert.equal(s.post({ action: 'backup_get', id: 'no-existe-123' }).error, 'not_found');
 });

@@ -3,7 +3,7 @@
  * (Antes vivía dentro de js/app.js.)
  */
 
-import { h, montar, seguro } from './dom.js';
+import { h, montar, seguro, campo } from './dom.js';
 import {
   exportable,
   validarCopia,
@@ -14,8 +14,21 @@ import {
 } from '../services/backup.js';
 import { migrar } from '../services/migraciones.js';
 import { diaBogota } from '../domain/fechas.js';
+import { crearCliente } from '../services/sync.js';
+import {
+  subirCopia,
+  listarCopias,
+  bajarCopia,
+  tocaCopiaNube,
+  validarFrase,
+  MIN_FRASE,
+  DIAS_COPIA_NUBE,
+} from '../services/copia_nube.js';
+import { registrar } from '../services/registro.js';
 
 const DIAS_POSPONER = 7;
+// Tras un fallo de la copia automática, no se reintenta en cada apertura de la app.
+const ESPERA_TRAS_FALLO_MS = 6 * 3600_000;
 
 /**
  * @param {{datos:()=>object, reemplazarDatos:(d:object)=>void, guardar:()=>Promise<void>, renderAll:()=>void,
@@ -46,8 +59,12 @@ export function crearCopiasUI(ctx) {
   async function restaurar(archivo) {
     let leida = JSON.parse(await archivo.text());
     if (estaCifrado(leida)) leida = await descifrar(leida, claveEl().value);
-    validarCopia(leida);
-    if (!(await ctx.preguntar('Esto reemplazará tus datos actuales en esta app. ¿Continuar?'))) return;
+    await aplicarCopia(validarCopia(leida));
+  }
+
+  /** Reemplaza los datos por los de una copia ya descifrada y validada. */
+  async function aplicarCopia(leida) {
+    if (!(await ctx.preguntar('Esto reemplazará tus datos actuales en esta app. ¿Continuar?'))) return false;
     const actual = ctx.datos().settings ?? {};
     const nuevos = migrar(leida).datos;
     // El HTML guardado de un archivo externo no es confiable; el análisis se puede regenerar.
@@ -62,7 +79,7 @@ export function crearCopiasUI(ctx) {
         token: actual.ingesta.token,
       };
     }
-    for (const clave of ['pinHash', 'pinSal', 'pinIteraciones', 'biometria']) {
+    for (const clave of ['pinHash', 'pinSal', 'pinIteraciones', 'biometria', 'copiaNube']) {
       if (actual[clave]) nuevos.settings[clave] = actual[clave];
     }
     // Acabas de usar una copia: cuenta como copia reciente.
@@ -71,6 +88,221 @@ export function crearCopiasUI(ctx) {
     await ctx.guardar();
     ctx.renderAll();
     ctx.toast('Datos restaurados');
+    return true;
+  }
+
+  /* ---------- Copia automática en tu Google (6.3) ---------- */
+
+  let subiendo = false;
+  let copiasNube = null; // lista abierta en pantalla, o null
+  const clienteNube = () => {
+    const c = ctx.datos().settings.ingesta ?? {};
+    // Una copia de varios MB tarda más que una consulta normal.
+    return crearCliente({ url: c.url, token: c.token, timeoutMs: 120000, reintentos: 1 });
+  };
+  const conectado = () => {
+    const c = ctx.datos().settings.ingesta;
+    return Boolean(c?.url && c?.token);
+  };
+  /** Un script anterior a 6.3 responde bad_request a las acciones de copia. */
+  const explicar = (err) =>
+    err?.codigo === 'bad_request'
+      ? 'Tu script de Google es de una versión anterior: pega el Code.gs nuevo y vuelve a implementarlo (docs/GUIA_INGESTA.md).'
+      : err?.message || 'No se pudo completar';
+
+  async function copiarANube({ manual = false } = {}) {
+    const datos = ctx.datos();
+    if (subiendo) return;
+    subiendo = true;
+    try {
+      const r = await subirCopia({ cliente: clienteNube(), datos });
+      registrar(datos.log, 'info', `Copia en tu Google: ${r.nombre}`);
+      if (manual) ctx.toast('Copia cifrada guardada en tu Google');
+    } catch (err) {
+      const conf = (datos.settings.copiaNube ??= {});
+      conf.ultimoError = explicar(err);
+      conf.ultimoIntento = new Date().toISOString();
+      registrar(datos.log, 'error', `Copia en tu Google: ${conf.ultimoError}`);
+      if (manual) ctx.toast(conf.ultimoError);
+    } finally {
+      subiendo = false;
+      await ctx.guardar().catch(() => {});
+      ctx.renderAll();
+    }
+  }
+
+  /** Copia semanal sin preguntar, si toca y hay conexión. */
+  function copiaAutomatica() {
+    const settings = ctx.datos().settings;
+    if (navigator.onLine === false || !tocaCopiaNube(settings)) return;
+    const intento = Date.parse(settings.copiaNube.ultimoIntento ?? '');
+    if (settings.copiaNube.ultimoError && Date.now() - intento < ESPERA_TRAS_FALLO_MS) return;
+    copiarANube();
+  }
+
+  const fechaCorta = (iso) =>
+    iso
+      ? new Intl.DateTimeFormat('es-CO', {
+          timeZone: 'America/Bogota',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }).format(new Date(iso))
+      : 'nunca';
+
+  function renderNube() {
+    const caja = document.getElementById('vistaCopiaNube');
+    if (!caja) return;
+    const datos = ctx.datos();
+    const conf = datos.settings.copiaNube ?? {};
+    const titulo = h('div', { class: 'lbl' }, 'Copia automática en tu Google');
+    if (!conectado()) {
+      montar(
+        caja,
+        titulo,
+        h(
+          'p',
+          { class: 'desc' },
+          'Conecta primero los correos de Bancolombia (Más > Ingesta): la copia viaja cifrada al mismo script y queda en su hoja privada.',
+        ),
+      );
+      return;
+    }
+    const interruptor = h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      checked: !!conf.activa,
+      disabled: !conf.frase,
+      'aria-label': 'Copia semanal automática',
+      onchange: accion(async (e) => {
+        datos.settings.copiaNube = { ...conf, activa: e.target.checked };
+        await ctx.guardar();
+        ctx.renderAll();
+        if (e.target.checked) copiaAutomatica();
+      }),
+    });
+    const frase = h('input', {
+      type: 'password',
+      autocomplete: 'new-password',
+      placeholder: `Frase de al menos ${MIN_FRASE} caracteres`,
+      'aria-label': 'Frase para cifrar las copias',
+    });
+    const guardarFrase = accion(async () => {
+      validarFrase(frase.value);
+      const primera = !conf.frase;
+      datos.settings.copiaNube = { ...conf, frase: frase.value, activa: primera ? true : !!conf.activa };
+      delete datos.settings.copiaNube.ultimoError;
+      await ctx.guardar();
+      ctx.toast('Frase guardada. Anótala en un lugar seguro: sin ella no se abre la copia en otro celular.');
+      ctx.renderAll();
+      if (primera) copiaAutomatica();
+    });
+    const estado = conf.ultimoError
+      ? h('p', { class: 'desc texto-alerta', role: 'alert' }, `La última copia falló: ${conf.ultimoError}`)
+      : h(
+          'p',
+          { class: 'desc' },
+          conf.activa
+            ? `Cada ${DIAS_COPIA_NUBE} días, cifrada en este celular antes de salir. Última: ${fechaCorta(conf.ultima)}. Se guardan las 4 más recientes.`
+            : 'Apagada. Guarda una frase para activarla.',
+        );
+    const fraseNube = h('input', {
+      type: 'password',
+      autocomplete: 'off',
+      placeholder: 'Frase de la copia',
+      'aria-label': 'Frase para abrir la copia',
+      value: conf.frase ?? '',
+    });
+    const abrirLista = accion(async () => {
+      try {
+        copiasNube = await listarCopias(clienteNube());
+      } catch (err) {
+        throw new Error(explicar(err));
+      }
+      if (!copiasNube.length) ctx.toast('Aún no hay copias guardadas en tu Google');
+      renderNube();
+    });
+    const restaurarNube = (copia) =>
+      accion(async () => {
+        validarFrase(fraseNube.value);
+        let leida;
+        try {
+          leida = await bajarCopia(clienteNube(), copia.id, fraseNube.value);
+        } catch (err) {
+          throw new Error(explicar(err));
+        }
+        if (await aplicarCopia(leida)) copiasNube = null;
+      });
+    const lista = copiasNube?.length
+      ? h(
+          'div',
+          { class: 'formulario' },
+          campo('Frase con la que se cifró', fraseNube),
+          ...copiasNube.map((c) =>
+            h(
+              'div',
+              { class: 'settings-row' },
+              h(
+                'div',
+                {},
+                h('div', { class: 'lbl' }, fechaCorta(c.creada || `${c.nombre.slice(9, 19)}T12:00:00Z`)),
+                c.bytes ? h('div', { class: 'desc' }, `${Math.max(1, Math.round(c.bytes / 1024))} KB`) : null,
+              ),
+              h('button', { class: 'btn-ghost', onclick: restaurarNube(c) }, 'Restaurar'),
+            ),
+          ),
+        )
+      : null;
+    montar(
+      caja,
+      h('div', { class: 'settings-row sin-borde-inferior' }, h('div', {}, titulo, estado), interruptor),
+      conf.frase
+        ? null
+        : h(
+            'div',
+            { class: 'btn-row boton-ancho' },
+            frase,
+            h(
+              'button',
+              { class: 'btn-ghost flex-uno', id: 'guardarFraseNube', onclick: guardarFrase },
+              'Guardar frase',
+            ),
+          ),
+      h(
+        'div',
+        { class: 'btn-row boton-ancho' },
+        conf.frase
+          ? h(
+              'button',
+              { class: 'btn-ghost flex-uno', onclick: accion(() => copiarANube({ manual: true })) },
+              subiendo ? 'Copiando…' : 'Copiar ahora',
+            )
+          : null,
+        h('button', { class: 'btn-ghost flex-uno', onclick: abrirLista }, 'Ver copias guardadas'),
+        conf.frase
+          ? h(
+              'button',
+              {
+                class: 'btn-ghost flex-uno',
+                onclick: accion(async () => {
+                  if (
+                    !(await ctx.preguntar(
+                      '¿Cambiar la frase? Las copias anteriores se siguen abriendo con la frase vieja.',
+                    ))
+                  )
+                    return;
+                  datos.settings.copiaNube = { ...conf, frase: undefined, activa: false };
+                  delete datos.settings.copiaNube.frase;
+                  await ctx.guardar();
+                  ctx.renderAll();
+                }),
+              },
+              'Cambiar frase',
+            )
+          : null,
+      ),
+      lista,
+    );
   }
 
   /** Pide al navegador que no borre los datos por falta de espacio o por inactividad. */
@@ -153,11 +385,17 @@ export function crearCopiasUI(ctx) {
       }
     });
     pedirAlmacenamientoPermanente().then(() => ctx.renderAll());
+    copiaAutomatica();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') copiaAutomatica();
+    });
+    window.addEventListener('online', copiaAutomatica);
   }
 
   return {
     iniciar,
     renderRecordatorio,
+    renderNube,
     estadoAlmacenamiento: () => almacenamiento,
     pedirAlmacenamientoPermanente,
   };

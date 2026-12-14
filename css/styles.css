@@ -723,3 +723,15 @@ button:disabled {
     animation: none !important;
   }
 }
+
+/* ---------- Copia automática en tu Google (6.3) ---------- */
+.settings-row.columna {
+  flex-direction: column;
+  align-items: stretch;
+}
+.settings-row.columna > .settings-row {
+  padding-top: 0;
+}
+.texto-alerta {
+  color: var(--warn);
+}

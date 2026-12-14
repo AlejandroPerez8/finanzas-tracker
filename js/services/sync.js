@@ -141,6 +141,12 @@ export function crearCliente({
       };
     },
     ack: (ids) => llamar({ action: 'ack', ids: ids.join(',') }),
+    // Copias cifradas (6.3). Guardar la del mismo día la reemplaza, así que reintentar es seguro.
+    copias: {
+      guardar: (nombre, contenido) => llamar({ action: 'backup_put', nombre, contenido }),
+      listar: () => llamar({ action: 'backup_list' }),
+      leer: (id) => llamar({ action: 'backup_get', id }),
+    },
   };
 }
 
@@ -178,6 +184,9 @@ function mensajeError(codigo) {
       bad_request: 'Petición rechazada',
       internal: 'Error interno del script',
       use_post: 'El script pide POST: actualiza la app',
+      not_found: 'No se encontró esa copia',
+      too_large: 'La copia es demasiado grande para el script',
+      not_encrypted: 'El script solo acepta copias cifradas',
     }[codigo] ?? `Error del script: ${codigo}`
   );
 }

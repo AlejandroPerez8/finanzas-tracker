@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 const RAIZ = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const TIPOS = {
@@ -32,7 +33,17 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
     tokensEnUrl: 0,
     // Latido del disparador de Gmail; una prueba puede atrasarlo para simular un script caído.
     ultimaCaptura: new Date().toISOString(),
+    // Copias cifradas (6.3), como la pestaña "Copias" de Code.gs.
+    copias: [],
   };
+  const MAX_COPIAS = 4;
+  const RE_NOMBRE_COPIA = /^finanzas-\d{4}-\d{2}-\d{2}\.cifrado\.json$/;
+  const resumenCopias = () =>
+    estado.copias
+      .map(({ id, nombre, creada, contenido }) => ({ id, nombre, creada, bytes: contenido.length }))
+      .sort((a, b) =>
+        a.nombre === b.nombre ? (a.creada < b.creada ? 1 : -1) : a.nombre < b.nombre ? 1 : -1,
+      );
 
   /** `senderTag`: 'bancolombia' (dominio + DKIM verificados) o 'no_verificado'. */
   function agregar(source, messageId, receivedAt, textoRelevante, senderTag = 'bancolombia') {
@@ -94,6 +105,35 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
         }
       }
       return { ok: true, acked };
+    }
+    if (accion === 'backup_put') {
+      const contenido = typeof q.contenido === 'string' ? q.contenido : '';
+      if (!RE_NOMBRE_COPIA.test(String(q.nombre ?? '')) || !contenido)
+        return { ok: false, error: 'bad_request' };
+      let paquete;
+      try {
+        paquete = JSON.parse(contenido);
+      } catch {
+        return { ok: false, error: 'not_encrypted' };
+      }
+      if (paquete?.formato !== 'finanzas-cifrado-v1') return { ok: false, error: 'not_encrypted' };
+      estado.copias = estado.copias.filter((c) => c.nombre !== q.nombre);
+      const id = randomUUID();
+      estado.copias.push({ id, nombre: q.nombre, creada: new Date().toISOString(), contenido });
+      const quedan = new Set(
+        resumenCopias()
+          .slice(0, MAX_COPIAS)
+          .map((c) => c.id),
+      );
+      estado.copias = estado.copias.filter((c) => quedan.has(c.id));
+      return { ok: true, id, nombre: q.nombre, bytes: contenido.length, guardadas: estado.copias.length };
+    }
+    if (accion === 'backup_list') return { ok: true, copias: resumenCopias() };
+    if (accion === 'backup_get') {
+      const copia = estado.copias.find((c) => c.id === q.id);
+      return copia
+        ? { ok: true, nombre: copia.nombre, contenido: copia.contenido }
+        : { ok: false, error: 'not_found' };
     }
     return { ok: false, error: 'bad_request' };
   }

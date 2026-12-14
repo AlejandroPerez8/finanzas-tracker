@@ -876,6 +876,59 @@ prueba('copia cifrada grande (~700 movimientos): se descarga, se abre y apaga el
   await contexto.close();
 });
 
+prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro celular', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  estado.copias = [];
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#accFormToggle');
+  await p.fill('#accName', 'Cuenta Secreta Nube');
+  await p.fill('#accBalance', '777000');
+  await p.click('#addAccBtn');
+  await p.waitForSelector('.acc-row');
+  await tab(p, 'Más');
+  await p.waitForSelector('#vistaCopiaNube >> text=Conecta primero');
+  await p.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await p.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await p.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await p.waitForSelector('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]');
+  await p.fill('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]', 'corta');
+  await p.click('#guardarFraseNube');
+  await p.waitForSelector('text=al menos 12');
+  await p.fill('#vistaCopiaNube input[aria-label="Frase para cifrar las copias"]', 'frase de prueba larga');
+  await p.click('#guardarFraseNube');
+  // Al guardar la frase se activa y hace la primera copia sola.
+  await p.waitForFunction(() => document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: '));
+  await p.waitForFunction(() => !document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: nunca'));
+  assert.equal(estado.copias.length, 1);
+  const guardado = estado.copias[0].contenido;
+  assert.ok(!guardado.includes('Cuenta Secreta Nube') && !guardado.includes('777000'), 'llega cifrada');
+  const d = await datos(p);
+  assert.ok(d.settings.copiaNube.ultima && d.settings.ultimaCopia, 'anota la fecha');
+  await contexto.close();
+
+  // "Otro celular": navegador limpio, sin la frase guardada.
+  const otro = await nuevaPagina();
+  const q = otro.pagina;
+  await q.goto(BASE);
+  await tab(q, 'Más');
+  await q.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await q.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await q.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await q.click('#vistaCopiaNube button:has-text("Ver copias guardadas")');
+  await q.waitForSelector('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.fill('#vistaCopiaNube input[aria-label="Frase para abrir la copia"]', 'frase equivocada!!');
+  await q.click('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.waitForSelector('text=Clave incorrecta');
+  await q.fill('#vistaCopiaNube input[aria-label="Frase para abrir la copia"]', 'frase de prueba larga');
+  await q.click('#vistaCopiaNube button:has-text("Restaurar")');
+  await q.click('#confirmOkBtn');
+  await tab(q, 'Ahorro');
+  await q.waitForSelector('.acc-row >> text=Cuenta Secreta Nube');
+  assert.equal((await datos(q)).settings.ingesta.token, TOKEN_MOCK, 'conserva la conexión de este celular');
+  await otro.contexto.close();
+});
+
 prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda el PIN', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   COMPARTIDO.p = p;

@@ -183,6 +183,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ojo.setAttribute('aria-pressed', String(!!datos.settings.discreto));
     ojo.setAttribute('aria-label', datos.settings.discreto ? 'Mostrar cifras' : 'Ocultar cifras');
     copias.renderRecordatorio();
+    copias.renderNube();
     instalar.render();
     panel.renderHoy();
     panel.renderPanel();

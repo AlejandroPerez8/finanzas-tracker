@@ -31,6 +31,14 @@ const CONSULTA_GMAIL_DEFECTO =
   '(from:bancolombia OR from:notificacionesbancolombia OR from:alertasynotificaciones) ' +
   'newer_than:' + DIAS_CAPTURA + 'd';
 const DIAS_PURGA_DEFECTO = 30;
+// Copias cifradas de la app (6.3): pestaña aparte en la misma hoja, sin permisos nuevos.
+// Una celda admite 50.000 caracteres: cada copia se parte en trozos de 45.000.
+const NOMBRE_HOJA_COPIAS = 'Copias';
+const COLUMNAS_COPIAS = ['copiaId', 'nombre', 'creada', 'parte', 'partes', 'bytes', 'datos'];
+const TROZO_COPIA = 45000;
+const MAX_BYTES_COPIA = 15000000;
+const MAX_COPIAS_DEFECTO = 4;
+const RE_NOMBRE_COPIA = /^finanzas-\d{4}-\d{2}-\d{2}\.cifrado\.json$/;
 const DIAS_ARCHIVO_DEFECTO = 90;
 
 /* ---------- Instalación y mantenimiento (se ejecutan desde el editor) ---------- */
@@ -97,6 +105,9 @@ function despachar_(p) {
   if (p.action === 'ping') return accionPing_();
   if (p.action === 'pending') return accionPending_(p);
   if (p.action === 'ack') return accionAck_(p);
+  if (p.action === 'backup_put') return accionGuardarCopia_(p);
+  if (p.action === 'backup_list') return accionListarCopias_();
+  if (p.action === 'backup_get') return accionLeerCopia_(p);
   throw new ErrorApi_('bad_request');
 }
 
@@ -174,6 +185,122 @@ function accionAck_(p) {
     });
     return { ok: true, acked: acked };
   });
+}
+
+/* ---------- Copias cifradas de la app ---------- */
+
+/**
+ * Guarda una copia que la app ya cifró. Solo acepta el formato cifrado: el script nunca guarda
+ * datos legibles. Una copia por día (la del mismo nombre se reemplaza) y se conservan las
+ * últimas MAX_COPIAS (propiedad opcional; por defecto 4).
+ */
+function accionGuardarCopia_(p) {
+  const nombre = String(p.nombre || '');
+  const contenido = typeof p.contenido === 'string' ? p.contenido : '';
+  if (!RE_NOMBRE_COPIA.test(nombre) || !contenido) throw new ErrorApi_('bad_request');
+  if (contenido.length > MAX_BYTES_COPIA) throw new ErrorApi_('too_large');
+  let paquete;
+  try {
+    paquete = JSON.parse(contenido);
+  } catch (err) {
+    throw new ErrorApi_('not_encrypted');
+  }
+  if (!paquete || paquete.formato !== 'finanzas-cifrado-v1' || !paquete.datos || !paquete.iv || !paquete.sal) {
+    throw new ErrorApi_('not_encrypted');
+  }
+  return conBloqueo_(function () {
+    const hoja = hojaCopias_();
+    borrarCopias_(hoja, function (c) { return c.nombre === nombre; });
+    const id = Utilities.getUuid();
+    const creada = ahoraIso_();
+    const partes = Math.ceil(contenido.length / TROZO_COPIA);
+    const filas = [];
+    for (let i = 0; i < partes; i++) {
+      filas.push([id, nombre, creada, i + 1, partes, contenido.length, contenido.slice(i * TROZO_COPIA, (i + 1) * TROZO_COPIA)]);
+    }
+    const inicio = hoja.getLastRow() + 1;
+    // Texto plano: que la hoja nunca interprete un trozo como número o fórmula.
+    hoja.getRange(inicio, 1, filas.length, COLUMNAS_COPIAS.length).setNumberFormat('@').setValues(filas);
+    const max = parseInt(PropertiesService.getScriptProperties().getProperty('MAX_COPIAS'), 10) || MAX_COPIAS_DEFECTO;
+    const sobran = resumenCopias_(hoja).slice(max);
+    const viejas = {};
+    sobran.forEach(function (c) { viejas[c.id] = true; });
+    if (sobran.length) borrarCopias_(hoja, function (c) { return viejas[c.id]; });
+    return { ok: true, id: id, nombre: nombre, bytes: contenido.length, guardadas: Math.min(max, resumenCopias_(hoja).length) };
+  });
+}
+
+function accionListarCopias_() {
+  return { ok: true, copias: resumenCopias_(hojaCopias_()) };
+}
+
+function accionLeerCopia_(p) {
+  const id = String(p.id || '');
+  if (!/^[\w-]{8,64}$/.test(id)) throw new ErrorApi_('bad_request');
+  const hoja = hojaCopias_();
+  const n = hoja.getLastRow() - 1;
+  const filas = n > 0 ? hoja.getRange(2, 1, n, COLUMNAS_COPIAS.length).getValues() : [];
+  const trozos = filas.filter(function (f) { return String(f[0]) === id; });
+  if (!trozos.length) throw new ErrorApi_('not_found');
+  trozos.sort(function (a, b) { return a[3] - b[3]; });
+  if (trozos.length !== Number(trozos[0][4])) throw new ErrorApi_('internal');
+  return {
+    ok: true,
+    nombre: String(trozos[0][1]),
+    contenido: trozos.map(function (f) { return String(f[6]); }).join(''),
+  };
+}
+
+/** Pestaña de copias; se crea la primera vez. */
+function hojaCopias_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new ErrorApi_('internal');
+  const libro = SpreadsheetApp.openById(id);
+  let hoja = libro.getSheetByName(NOMBRE_HOJA_COPIAS);
+  if (!hoja) {
+    hoja = libro.insertSheet(NOMBRE_HOJA_COPIAS);
+    hoja.getRange(1, 1, 1, COLUMNAS_COPIAS.length).setValues([COLUMNAS_COPIAS]);
+    hoja.setFrozenRows(1);
+  }
+  return hoja;
+}
+
+/** Una entrada por copia (sin leer los datos), de la más nueva a la más vieja. */
+function resumenCopias_(hoja) {
+  const n = hoja.getLastRow() - 1;
+  if (n <= 0) return [];
+  const vistas = {};
+  const lista = [];
+  hoja.getRange(2, 1, n, 6).getValues().forEach(function (f) {
+    const id = String(f[0]);
+    if (!id || vistas[id]) return;
+    vistas[id] = true;
+    lista.push({ id: id, nombre: String(f[1]), creada: aIso_(f[2]), bytes: Number(f[5]) || 0 });
+  });
+  // El nombre lleva la fecha: ordena aunque dos copias tengan la misma hora de creación.
+  return lista.sort(function (a, b) {
+    if (a.nombre !== b.nombre) return a.nombre < b.nombre ? 1 : -1;
+    return a.creada < b.creada ? 1 : -1;
+  });
+}
+
+/**
+ * Borra las filas de las copias que cumplan `condicion`. Los trozos de una copia van seguidos,
+ * así que se borran por bloques (de abajo hacia arriba), no fila por fila.
+ */
+function borrarCopias_(hoja, condicion) {
+  const n = hoja.getLastRow() - 1;
+  if (n <= 0) return;
+  const filas = hoja.getRange(2, 1, n, 2).getValues();
+  let fin = -1;
+  for (let i = filas.length - 1; i >= -1; i--) {
+    const borrar = i >= 0 && filas[i][0] && condicion({ id: String(filas[i][0]), nombre: String(filas[i][1]) });
+    if (borrar && fin < 0) fin = i;
+    if (!borrar && fin >= 0) {
+      hoja.deleteRows(i + 3, fin - i);
+      fin = -1;
+    }
+  }
 }
 
 /* ---------- Captura de Gmail ---------- */

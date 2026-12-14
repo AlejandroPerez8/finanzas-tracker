@@ -15,6 +15,8 @@ export function exportable(datos) {
   delete copia.settings?.apiKey;
   // La llave de Face ID / huella pertenece a este dispositivo: en otro no serviría.
   delete copia.settings?.biometria;
+  // La frase de la copia automática nunca va dentro de una copia (ni cifrada).
+  delete copia.settings?.copiaNube;
   return copia;
 }
 
