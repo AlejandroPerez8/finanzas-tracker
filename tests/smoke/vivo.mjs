@@ -11,8 +11,9 @@ const SALIDA = process.env.SMOKE_SALIDA ? `${process.env.SMOKE_SALIDA}/vivo` : n
 const VERSION = /const VERSION = '([^']+)'/.exec(
   readFileSync(new URL('../../service-worker.js', import.meta.url), 'utf8'),
 )[1];
-const RETIRO_REAL =
-  'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **2436 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
+// Formato real de Bancolombia con datos inventados (ni la tarjeta ni el cajero son reales).
+const RETIRO_FORMATO_REAL =
+  'Bancolombia: Retiraste $150.000,00 en CAJERO_PLAZA3 de tu T.Deb **5678 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
 // El aviso de efectivo mira el mes en curso: el retiro "de hoy" lleva la fecha del primer día del
 // mes actual en Bogotá (con una fecha fija, la prueba empezó a fallar al cambiar de mes).
 const MES_BOGOTA = new Intl.DateTimeFormat('es-CO', {
@@ -22,9 +23,9 @@ const MES_BOGOTA = new Intl.DateTimeFormat('es-CO', {
 })
   .format(new Date())
   .replace(/\D+/g, '/');
-const RETIRO_HOY = `Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **2436 el 01/${MES_BOGOTA} a las 00:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca`;
+const RETIRO_HOY = `Bancolombia: Retiraste $50.000,00 en CAJERO CENTRO de tu T.Deb **5678 el 01/${MES_BOGOTA} a las 00:30. ¿Dudas?, llamanos al 6045109095. Estamos cerca`;
 const COMPRA_CON =
-  'Bancolombia: Compraste $89,900.00 con tu Tarjeta Debito *2436 en EXITO CALLE 80 el 11/11/2026 a las 19:05.';
+  'Bancolombia: Compraste $89,900.00 con tu Tarjeta Debito *5678 en EXITO CALLE 80 el 11/11/2026 a las 19:05.';
 
 const resultados = [];
 const ok = (nombre, cond, detalle = '') => {
@@ -71,7 +72,7 @@ try {
   await p.fill('#accName', 'Bancolombia');
   await p.fill('#accBalance', '1000000');
   await p.fill('#accUltimos4', '1234');
-  await p.fill('#accUltimos4Debito', '2436');
+  await p.fill('#accUltimos4Debito', '5678');
   await p.click('#addAccBtn');
   await p.waitForTimeout(300);
   await p.click('#accFormToggle');
@@ -85,14 +86,14 @@ try {
   const efectivo = d.accounts.find((a) => a.name === 'Efectivo');
   ok(
     'Cuenta guarda dígitos de tarjeta débito',
-    banco?.ultimos4Debito === '2436' && banco?.ultimos4 === '1234',
+    banco?.ultimos4Debito === '5678' && banco?.ultimos4 === '1234',
   );
   ok('Cuenta de efectivo creada', efectivo?.tipo === 'efectivo');
 
   // Pegado manual de los mensajes reales.
   await tab('Movs');
   await p.locator('.subtab', { hasText: 'Importar' }).click();
-  await p.getByLabel('Mensajes del banco').fill([RETIRO_REAL, RETIRO_HOY, COMPRA_CON].join('\n\n'));
+  await p.getByLabel('Mensajes del banco').fill([RETIRO_FORMATO_REAL, RETIRO_HOY, COMPRA_CON].join('\n\n'));
   await p.getByRole('button', { name: 'Importar mensajes' }).click();
   await p.waitForTimeout(800);
   d = await datos();
@@ -111,7 +112,7 @@ try {
   );
   ok(
     'Retiro conserva el cajero y la fecha',
-    retiro?.comercio === 'METR BELLO6' && retiro?.date === '2026-10-28' && retiro?.hora === '18:14',
+    retiro?.comercio === 'CAJERO PLAZA3' && retiro?.date === '2026-10-28' && retiro?.hora === '18:14',
   );
   const compra = d.transactions.find((t) => t.amount === 89900);
   ok(

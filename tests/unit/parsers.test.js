@@ -105,7 +105,7 @@ test('formatos verificados en correos reales (anonimizados)', async (t) => {
     ],
     [
       'retiro_cajero',
-      'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **1234 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca',
+      'Bancolombia: Retiraste $150.000,00 en CAJERO_PLAZA3 de tu T.Deb **1234 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca',
       150000,
       '2026-10-28',
       '18:14',
@@ -136,13 +136,13 @@ test('nómina: el tipo de cuenta se captura cuando no hay últimos 4', () => {
 
 test('retiro en cajero (formato real): se lee igual pegado a mano y por correo y conserva el cajero', () => {
   const texto =
-    'Bancolombia: Retiraste $150.000,00 en METR_BELLO6 de tu T.Deb **1234 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
+    'Bancolombia: Retiraste $150.000,00 en CAJERO_PLAZA3 de tu T.Deb **1234 el 28/10/2026 a las 18:14. ¿Dudas?, llamanos al 6045109095. Estamos cerca';
   for (const fuente of ['manual', 'gmail']) {
     const r = registro.analizar(texto, { fuente, recibidoEn: RECIBIDO });
     assert.equal(r.tipo, 'retiro_cajero', fuente);
     assert.equal(r.patronId, 'retiro_cajero_verificado', fuente);
     assert.equal(r.monto, 150000, fuente);
-    assert.equal(r.comercio, 'METR BELLO6', fuente);
+    assert.equal(r.comercio, 'CAJERO PLAZA3', fuente);
     assert.equal(r.ultimos4, '1234', fuente);
     assert.ok(r.confianza >= 0.9, `${fuente}: confianza ${r.confianza}`);
   }

@@ -351,13 +351,13 @@ prueba('duplicar un movimiento del banco crea una copia manual que sí se concil
   await p.fill('#accName', 'Ahorros');
   await p.fill('#accBalance', '500000');
   await p.fill('#accUltimos4', '1234');
-  await p.fill('#accUltimos4Debito', '2436');
+  await p.fill('#accUltimos4Debito', '5678');
   await p.click('#addAccBtn');
   await tab(p, 'Movs');
   const hoy = await p.inputValue('#txDate');
   const [a, m, d] = hoy.split('-');
   const alerta = (comercio) =>
-    `Bancolombia: Compraste $18.000,00 en ${comercio} con tu T.Deb **2436, el ${d}/${m}/${a} a las 12:30.`;
+    `Bancolombia: Compraste $18.000,00 en ${comercio} con tu T.Deb **5678, el ${d}/${m}/${a} a las 12:30.`;
   await p.locator('.subtab', { hasText: 'Importar' }).click();
   await p.getByLabel('Mensajes del banco').fill(alerta('ALMUERZO EJEMPLO'));
   await p.getByRole('button', { name: 'Importar mensajes' }).click();
