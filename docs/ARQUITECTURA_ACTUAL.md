@@ -1,7 +1,7 @@
 # Arquitectura (6.4)
 
 App web instalable (PWA) sin backend propio. Para programar no hay paso de compilación: el
-navegador carga los módulos ES tal cual (`npm run serve`). Para publicar, `npm run build` empaqueta
+navegador carga los módulos ES tal cual (`npm start`). Para publicar, `npm run build` empaqueta
 y minifica en `dist/` (ver abajo). La historia de cómo se llegó aquí está en [historia/](historia/).
 
 ## Estructura
