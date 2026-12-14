@@ -984,6 +984,45 @@ prueba('bolsillo, meta, CDT, edición y reportes se arman sin HTML (también rep
   await contexto.close();
 });
 
+prueba('escalera de CDT: simula, cabe en 320 px y registra los CDT', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.setViewportSize({ width: 320, height: 760 });
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#escaleraDetalle summary');
+  await p.fill('#escMonto', '10000000');
+  await p.click('#escSimular');
+  await p.waitForSelector('text=Escribe la tasa EA a 3 meses');
+  const tasas = { 3: '8.5', 6: '9.2', 9: '9.6', 12: '10' };
+  for (const [plazo, tasa] of Object.entries(tasas)) await p.fill(`#escTasas input[data-plazo="${plazo}"]`, tasa);
+  await p.click('#escSimular');
+  await p.waitForSelector('.tabla-escalera tbody tr');
+  assert.equal(await p.locator('.tabla-escalera tbody tr').count(), 4);
+  assert.match(await p.locator('#escResultado').textContent(), /Cada 3 meses se libera un CDT/);
+  const ancho = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  assert.ok(ancho[0] <= ancho[1], `sin scroll horizontal: ${ancho}`);
+  // Cambiar el intervalo conserva las tasas ya escritas de los plazos que se repiten.
+  await p.selectOption('#escIntervalo', '6');
+  assert.equal(await p.inputValue('#escTasas input[data-plazo="12"]'), '10');
+  await p.selectOption('#escIntervalo', '3');
+  await p.click('#escSimular');
+  await p.click('#escRegistrar');
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => document.querySelectorAll('.inv-card').length === 4);
+  const d = await datos(p);
+  assert.deepEqual(
+    d.investments.map((i) => [i.termMonths, i.amount, i.rate]),
+    [
+      [3, 2500000, 8.5],
+      [6, 2500000, 9.2],
+      [9, 2500000, 9.6],
+      [12, 2500000, 10],
+    ],
+  );
+  assert.deepEqual(d.settings.escalera.tasas, { 3: 8.5, 6: 9.2, 9: 9.6, 12: 10 }, 'recuerda las tasas');
+  await contexto.close();
+});
+
 prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro celular', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   estado.copias = [];
