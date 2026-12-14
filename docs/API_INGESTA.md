@@ -8,7 +8,7 @@ Base: `https://script.google.com/macros/s/<ID>/exec`. Siempre usar `fetch(url, {
 
 ```
 POST <base>   Content-Type: text/plain;charset=utf-8
-{ "token": "T", "action": "ping" | "pending" | "ack", ... }
+{ "token": "T", "action": "ping" | "pending" | "ack" | "backup_put" | "backup_list" | "backup_get", ... }
 ```
 
 `text/plain` evita el preflight de CORS, que Apps Script no responde. **Desde 6.1 no hay modo GET:**
@@ -50,7 +50,25 @@ La purga diaria (`purgarTexto`, 3 a. m.) borra el texto de lo importado con más
 días (30) y **elimina** las filas importadas con más de `DIAS_ARCHIVO` días (90), para que la hoja
 no crezca sin límite. Los `rowId` salen de la propiedad `ULTIMO_ROW` y nunca se repiten.
 
+## Copias cifradas (6.3)
+La app guarda aquí su copia automática. **Siempre llega cifrada** desde el celular; el script no
+tiene cómo leerla y rechaza cualquier cosa que no tenga el formato cifrado.
+
+- **Guardar:** `{ "action": "backup_put", "nombre": "finanzas-2026-12-14.cifrado.json", "contenido": "<JSON cifrado>" }`
+  → `{ "ok": true, "id": "…", "nombre": "…", "bytes": 182344, "guardadas": 4 }`.
+  `contenido` debe ser el JSON de `cifrar()` (`formato: "finanzas-cifrado-v1"`, con `sal`, `iv` y
+  `datos`), de hasta 15 MB. El nombre lleva el día de Bogotá: una copia del mismo día reemplaza a
+  la anterior, así que reintentar es seguro. Se conservan las `MAX_COPIAS` más recientes (propiedad
+  opcional del script; por defecto 4).
+- **Listar:** `{ "action": "backup_list" }` → `{ "ok": true, "copias": [{ "id", "nombre", "creada", "bytes" }] }`, de la más nueva a la más vieja.
+- **Leer:** `{ "action": "backup_get", "id": "…" }` → `{ "ok": true, "nombre": "…", "contenido": "<JSON cifrado>" }`.
+
+Se guardan en la pestaña **Copias** de la misma hoja, partidas en trozos de 45.000 caracteres (una
+celda admite 50.000), con columnas `copiaId, nombre, creada, parte, partes, bytes, datos`. Así no
+hace falta ningún permiso de Google nuevo. Un script anterior a 6.3 responde `bad_request` a estas
+acciones, y la app pide actualizarlo.
+
 ## Errores
-`{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" | "use_post" }`
+`{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" | "use_post" | "not_found" | "too_large" | "not_encrypted" }`
 
 Apps Script responde HTTP 200 también en errores: hay que leer `ok`. Si llega HTML (inicio de sesión de Google o despliegue incorrecto), la app lo trata como error sin reintentos y lo explica.

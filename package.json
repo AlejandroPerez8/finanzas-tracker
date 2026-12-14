@@ -14,7 +14,8 @@
     "lint": "eslint js tests scripts integraciones/apps_script/mock",
     "format": "prettier --write \"js/**/*.js\" \"tests/**/*.js\" \"scripts/*.mjs\" \"integraciones/apps_script/mock/*.js\"",
     "check": "npm run lint && npm run test:coverage",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "capturas": "node scripts/capturas.mjs"
   },
   "devDependencies": {
     "eslint": "10.16.0",

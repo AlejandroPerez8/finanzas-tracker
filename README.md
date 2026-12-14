@@ -1,6 +1,6 @@
 # Finanzas Tracker
 
-PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin backend, sin servidor, sin que tu información salga del navegador.
+PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin backend ni servidor propio. Lo único que sale del celular es una copia **cifrada** (si la activas) hacia tu propia cuenta de Google.
 
 ## Qué hace
 
@@ -12,13 +12,16 @@ PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin
 - **Análisis del mes**: cierre estimado del gasto, cada categoría frente a su promedio, próximos pagos de 30 días y evolución del patrimonio neto.
 - **Tema claro y oscuro**, tipografía e iconos propios: no pide nada a servidores externos.
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
-- Seguridad pensada desde el diseño: CSP estricta, PIN con **Face ID / huella**, modo discreto, verificación DKIM de los correos del banco y copias de respaldo cifradas con recordatorio. Ver [Seguridad](docs/SEGURIDAD.md).
+- **Copia automática cifrada** cada semana en tu Google (la misma hoja privada del script de ingesta), para no perder nada si pierdes el celular.
+- Seguridad pensada desde el diseño: CSP estricta sin `innerHTML` con datos del usuario, PIN con **Face ID / huella**, modo discreto, verificación DKIM de los correos del banco y copias cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
 
 ## Capturas
 
-<!-- Pendiente: corre `npm start`, abre http://localhost:8787/ y toma una captura de cada pestaña
-     (Inicio, Tarjetas, Ahorro, Movimientos). Guárdalas en una carpeta `capturas/` y enlázalas aquí:
-     ![Panel](capturas/panel.png) ![Tarjetas](capturas/tarjetas.png) -->
+Con datos inventados (`npm run capturas` las vuelve a generar).
+
+| Inicio | Movimientos | Tarjetas | Ahorro | Tema oscuro |
+|---|---|---|---|---|
+| ![Inicio](capturas/inicio.png) | ![Movimientos](capturas/movs.png) | ![Tarjetas](capturas/tarjetas.png) | ![Ahorro](capturas/ahorro.png) | ![Inicio en tema oscuro](capturas/inicio-oscuro.png) |
 
 ## Ejecutar
 ```bash
@@ -27,10 +30,14 @@ npm start        # App y mock del script en http://localhost:8787/
 npm run check    # Lint, pruebas y cobertura (≥ 85 % en domain y services)
 npm run test:smoke   # Navegador real (ajusta CHROMIUM si hace falta), incluye 320/360/390 px
 npm run test:vivo    # Verificación de punta a punta contra el sitio publicado
+npm run release -- 6.4.0   # Prepara una versión (ver abajo)
+npm run capturas     # Capturas del README con datos inventados
 ```
 Para producción sirve la carpeta en HTTPS (GitHub Pages sirve tal cual).
 
-**Al publicar una versión**, cambia `VERSION` en `service-worker.js` y agrega cualquier archivo nuevo a `APP_SHELL`.
+GitHub Actions corre lint, pruebas, humo en Chrome y Lighthouse en cada cambio, y además **todos
+los días a las 6:17 a. m.** (más una verificación del sitio publicado). Si algo falla, GitHub te
+avisa por correo.
 
 ## Documentación
 - [Conectar la ingesta](docs/GUIA_INGESTA.md)
@@ -38,7 +45,8 @@ Para producción sirve la carpeta en HTTPS (GitHub Pages sirve tal cual).
 - [Arquitectura](docs/ARQUITECTURA_ACTUAL.md) y [decisiones](docs/DECISIONES.md)
 - [Seguridad](docs/SEGURIDAD.md)
 - [Power BI](docs/EXPORT_POWERBI.md)
-- [Hoja de ruta](docs/ROADMAP.md) y [cambios](CHANGELOG.md)
+- [Dominio propio](docs/DOMINIO_PROPIO.md) (cabeceras de seguridad reales)
+- [Hoja de ruta](docs/ROADMAP.md), [cambios](CHANGELOG.md) e [historia](docs/historia/)
 
 Los formatos de mensajes se editan en `js/parsers/bancolombia/patrones.json`, sin tocar código.
 
@@ -50,7 +58,7 @@ finanzas-tracker/
 ├── css/                    tokens y base (styles.css) y componentes (componentes.css)
 ├── fonts/                  tipografía Manrope servida por la app
 ├── js/
-│   ├── app.js              pantallas originales (cuentas, ahorro, historial, reportes)
+│   ├── app.js              pantallas originales (cuentas, ahorro, historial, reportes), armadas con dom.js
 │   ├── db.js               IndexedDB con respaldo en localStorage
 │   ├── domain/             reglas de dinero puras: montos, fechas, tarjetas, deudas, presupuesto, salud, análisis
 │   ├── parsers/            reconocimiento de mensajes; formatos en bancolombia/patrones.json
@@ -58,8 +66,12 @@ finanzas-tracker/
 │   └── ui/                 pantallas (inicio, tarjetas, revisión de movimientos) e iconos
 ├── data/comercios.json     diccionario comercio → categoría
 ├── integraciones/apps_script/  script de Gmail y su mock local
+├── scripts/                release (versión + APP_SHELL + modulepreload) y capturas
 ├── tests/                  unitarias, integración y humo en navegador
-└── docs/                   arquitectura, contrato, seguridad, decisiones
+├── capturas/               imágenes del README (datos inventados)
+├── _headers                cabeceras de seguridad para Cloudflare Pages (GitHub Pages las ignora)
+├── lighthouserc.json       presupuestos de velocidad y accesibilidad
+└── docs/                   arquitectura, contrato, seguridad, decisiones; historia/ para lo viejo
 ```
 
 ### Asociar mensajes a tus cuentas
@@ -90,75 +102,26 @@ del repositorio.
   "Instalar app" automáticamente, o puedes buscarlo en el menú ⋮.
 - **iPhone/iPad (Safari):** botón compartir → "Añadir a pantalla de inicio".
 
-## Actualizaciones futuras
+## Publicar una versión
 
-Al publicar cambios, sube `VERSION` en `service-worker.js` (y agrega a `APP_SHELL` cualquier
-archivo nuevo). Si no lo haces, el celular seguirá mostrando la versión guardada en caché.
+```bash
+npm run release -- 6.4.0      # o --revisar para ver qué cambiaría sin escribir
+```
+Cambia la versión en `package.json`, `package-lock.json`, `service-worker.js` y `js/ui/panel.js`,
+rehace `APP_SHELL` (lo que la app guarda para abrir sin conexión) y la lista de módulos que
+`index.html` precarga, a partir de los archivos reales. Escribe en `CHANGELOG.md` qué cambió (el
+script avisa si falta) y corre `npm run check` y `npm run test:smoke`. Una prueba falla si alguno de
+esos archivos quedó desactualizado, así que no se puede publicar a medias.
+
+En el celular aparece "Hay una versión nueva" → **Actualizar**.
 
 ## Sobre tus datos
 
-Los datos se guardan **solo en tu dispositivo/navegador** (IndexedDB +
-respaldo en localStorage). No se envían a ningún servidor. Si cambias de
-celular, de navegador, o borras datos de navegación, perderás la información
-a menos que uses el backup JSON (exportar/importar) dentro de la propia app.
+Los datos se guardan **en tu dispositivo** (IndexedDB con respaldo en localStorage). Si cambias de
+celular o borras los datos del navegador, se pierden, salvo que tengas una copia:
 
----
-
-## Notas de una migración anterior (v4 → v5)
-
-Esta sección documenta decisiones y correcciones de cuando el proyecto pasó de un
-único `index.html` monolítico a la estructura modular actual. Se conserva como
-referencia histórica; el estado y las decisiones vigentes están en
-[Arquitectura](docs/ARQUITECTURA_ACTUAL.md), [Decisiones](docs/DECISIONES.md) y
-[Cambios](CHANGELOG.md).
-
-### Refactor v4 — lo nuevo
-
-- **Abonos/retiros con doble contabilidad**: al abonar a un bolsillo, meta o
-  CDT ahora eliges obligatoriamente una cuenta de origen. Cada abono/retiro
-  se guarda como dos movimientos enlazados por un `transferencia_id`, así que
-  el saldo de la cuenta y el del recurso siempre cuadran. Si la cuenta de
-  origen no alcanza a cubrir el abono, aparece una advertencia antes de
-  confirmar.
-- **Todo editable, todo recalculable**: los saldos de cuentas, bolsillos,
-  metas y CDT ya no se guardan como números sueltos — se calculan sumando
-  sus movimientos. Por eso cualquier movimiento del historial (ingreso,
-  gasto, abono o retiro) se puede editar, duplicar o eliminar, y los saldos
-  se recalculan solos.
-- **Categorías libres**: los campos de categoría ahora son de texto libre
-  con sugerencias (autocompletado) basadas en lo que ya has escrito antes,
-  en vez de una lista cerrada.
-- **Paleta y accesibilidad**: nueva paleta de bajo contraste para lecturas
-  largas, botones y campos con altura mínima de 48px para el pulgar, y las
-  barras de gastos por categoría ahora tienen un color distinto por
-  categoría (generado automáticamente a partir del texto).
-- **Alertas de CDT escalonadas**: aviso a 30, 15 y 5 días antes del
-  vencimiento, con más urgencia entre más cerca esté la fecha.
-
-### Qué se corrigió en esta versión
-
-1. **Ícono "G" genérico** → el `manifest.json` apuntaba a `./icons/icon-192.png` y
-   `./icons/icon-512.png`, pero esos archivos nunca se subieron al repositorio como
-   archivos reales (solo existían como imagen incrustada dentro de `index.html`
-   para el favicon). El navegador no encontraba los íconos del manifest y
-   generaba uno automático con la inicial del nombre.
-   → Ahora la carpeta `icons/` con los PNG reales viene incluida. Solo tienes
-   que subir la estructura completa tal cual está aquí.
-
-2. **No guardaba los datos al reabrir la app** → la app usaba `window.storage`,
-   que es un mecanismo exclusivo del entorno donde se construyó (no existe en un
-   sitio publicado en GitHub Pages ni en ningún navegador normal).
-   → Ahora usa **IndexedDB** como almacenamiento principal (persistente en el
-   dispositivo) con **localStorage** como respaldo automático si IndexedDB no
-   está disponible (por ejemplo, en modo incógnito). Tus registros ahora sí
-   sobreviven al cerrar y reabrir la app.
-
-3. **Reportes con IA** → la app intenta pedir el análisis mensual a la API de
-   Anthropic directamente desde el navegador. Eso funciona dentro del entorno
-   de Claude, pero **no funcionará en GitHub Pages** porque no hay una clave de
-   API configurada ahí. Para que la sección de reportes no quede vacía, si esa
-   llamada falla la app genera automáticamente un **análisis local básico**
-   (reglas simples, sin IA) con tu tasa de ahorro, categoría de mayor gasto y
-   recomendaciones. Si más adelante quieres que el análisis con IA real
-   funcione en la web publicada, se necesita un pequeño backend propio que
-   guarde la clave de API (nunca debe ir la clave dentro del HTML público).
+- **Copia automática en tu Google** (Más > Recordatorios y copias): cada 7 días la app cifra todo en el
+  celular con una frase tuya y lo guarda en la pestaña "Copias" de la hoja privada del script de
+  ingesta. Google solo ve texto cifrado. Se conservan las 4 más recientes. **Anota la frase**: sin
+  ella, la copia no se puede abrir en otro celular.
+- **Copia manual**: descarga un archivo (cifrado si escribes una clave) desde la misma sección.

@@ -1,22 +1,59 @@
-# Arquitectura
+# Arquitectura (6.3)
 
-## Punto de partida (v4)
-El repositorio era un solo `index.html` de 1.970 líneas con CSS y JS en línea, más `service-worker.js` y `manifest.json`. Los datos eran un JSON bajo la clave `finance-data`, en IndexedDB (`finanzas-tracker-db`, almacén `kv`) y localStorage.
+App web instalable (PWA) sin backend propio y sin paso de compilación: el navegador carga los
+módulos ES tal cual. La historia de cómo se llegó aquí está en [historia/](historia/).
 
-La especificación mencionaba `js/db.js`, `js/ui.js`, `js/ladder.js` y una llamada a la API de Anthropic. **Nada de eso existía**: no había simulador de laddering, y los reportes eran locales o por copiar y pegar un prompt.
-
-## Estructura actual (v5)
+## Estructura
 ```
-index.html            Marcado, sin scripts en línea (CSP)
-css/                  styles.css (original), componentes.css (nuevo)
-js/app.js             Pantallas originales, extraídas casi sin cambios
-js/db.js              Persistencia y arranque de migraciones
-js/domain/            Reglas puras: money, fechas, movimientos, tarjetas, deudas, presupuesto, salud
-js/services/          ingesta, sync, deduplicacion, categorizacion, conciliacion, migraciones, backup, reportes, exportacion, registro
-js/parsers/           registry.js y bancolombia/ (patrones.json editable)
-js/ui/                Pantallas nuevas; dom.js nunca usa innerHTML
-data/comercios.json   Diccionario inicial comercio → categoría
-integraciones/apps_script/  Code.gs desplegado y mock local
-tests/                unit, integration, smoke, fixtures
+index.html            Marcado, sin scripts ni estilos en línea (CSP estricta)
+service-worker.js     Caché para abrir sin conexión; manifiesto e íconos primero a la red
+_headers              Cabeceras de seguridad si se publica en Cloudflare Pages
+css/                  styles.css (tokens y base) y componentes.css
+js/tema.js            Script clásico: tema claro/oscuro antes de pintar, defensa contra iframes
+js/app.js             Pantallas originales (cuentas, bolsillos, metas, CDT, historial, reportes)
+js/db.js              IndexedDB con respaldo en localStorage y migraciones al cargar
+js/domain/            Reglas puras de dinero: montos, fechas, tarjetas, deudas, presupuesto, salud, análisis
+js/services/          ingesta, sync, deduplicación, categorización, conciliación, migraciones,
+                      backup, copia_nube, biometría, reportes, exportación, registro
+js/parsers/           registry.js y bancolombia/ (patrones.json editable sin tocar código)
+js/ui/                Pantallas nuevas y dom.js (h, s, montar)
+data/comercios.json   Diccionario comercio → categoría
+integraciones/apps_script/  Code.gs (Gmail + hoja privada + copias) y su mock local
+scripts/              release.mjs (versión, APP_SHELL, modulepreload) y capturas.mjs
+tests/                unit, integration, smoke (Chrome real) y fixtures
 ```
-`js/app.js` conserva `innerHTML` con plantillas: todo dato variable pasa por `escapeAttr`. Migrarlo a `dom.js` queda en el ROADMAP.
+
+## Reglas que el código cumple
+- **Nada de `innerHTML` con datos.** Desde 6.3 todo, incluido `js/app.js`, se arma con `h()` y
+  `s()` de `js/ui/dom.js`, que crean nodos y texto. El análisis local del mes se guarda como texto
+  con un formato mínimo (`##`, `-`, `**`) y se pinta con `markdownANodos`; los reportes viejos
+  guardados como HTML se rehacen al abrirlos.
+- **Saldos calculados, nunca guardados.** Cuentas, bolsillos, metas y CDT suman sus movimientos.
+- **`js/domain/` no toca el DOM ni el almacenamiento**: por eso tiene cobertura ≥ 85 %.
+- **Montos enteros en pesos** (`aEntero`).
+
+## Arranque
+1. `js/tema.js` (síncrono) pone el tema y, si la app está dentro de un iframe ajeno, la oculta.
+2. Mientras carga, el CSS solo deja ver Inicio y mantiene `#principal` invisible: así la pantalla
+   no salta cuando JavaScript la llena (CLS 0,01).
+3. `js/app.js` carga los datos, migra si hace falta y llama a `iniciarInterfaz` (`js/ui/principal.js`):
+   navegación, PIN o huella, cobros programados, primer pintado completo y `html.app-lista`.
+4. Después: service worker, sincronización con el script y copia automática si toca.
+
+## Copias
+- **Archivo** (`js/ui/copias.js` + `js/services/backup.js`): JSON, cifrado opcional AES-GCM con
+  PBKDF2. Nunca incluye token, PIN, llave de huella ni la frase de la copia automática.
+- **En tu Google** (`js/services/copia_nube.js`): el mismo cifrado, con una frase guardada solo en
+  el celular. Viaja al script de ingesta (`backup_put`), que la parte en trozos de 45.000
+  caracteres en la pestaña "Copias" de su hoja y conserva las 4 más recientes. Ver
+  [API_INGESTA](API_INGESTA.md#copias-cifradas-63).
+
+## Versiones
+`npm run release -- x.y.z` escribe la versión en los cuatro archivos que la llevan y rehace
+`APP_SHELL` y los `modulepreload` de `index.html` desde los archivos reales. `tests/unit/release.test.js`
+falla si algo quedó desactualizado.
+
+## Calidad
+`npm run check` (lint + pruebas con cobertura), `npm run test:smoke` (Chrome, 320 a 390 px) y
+Lighthouse con presupuestos (`lighthouserc.json`). GitHub Actions corre todo en cada cambio y cada
+mañana, y verifica el sitio publicado (`npm run test:vivo`).

@@ -1,7 +1,40 @@
 # Cambios
 
 ## 6.3.0
-(en construcción)
+### Copia automática en tu Google
+- **Cada 7 días la app guarda sola una copia cifrada** en la pestaña "Copias" de la hoja privada del
+  script de ingesta. Se cifra en el celular (AES-GCM) con una frase tuya; el script rechaza todo lo
+  que no llegue cifrado y conserva las 4 más recientes. No pide ningún permiso nuevo a Google.
+- En **Más > Recordatorios y copias**: activar, "Copiar ahora", "Ver copias guardadas" y
+  restaurar en otro celular con la frase. La frase nunca viaja dentro de una copia.
+- Hay que pegar el `Code.gs` nuevo y volver a implementarlo (docs/GUIA_INGESTA.md, paso 5b).
+
+### Más seguro
+- **`js/app.js` ya no usa `innerHTML`**: cuentas, bolsillos, metas, CDT, historial, edición,
+  gráficos y reportes se arman con nodos. El análisis local del mes se guarda como texto, y los
+  reportes viejos guardados como HTML se rehacen al abrirlos sin interpretar ese HTML.
+- `_headers` listo para Cloudflare Pages (`frame-ancestors`, HSTS y más) y guía
+  [Dominio propio](docs/DOMINIO_PROPIO.md).
+- Las pruebas usan una tarjeta y un cajero inventados en lugar de datos que parecían reales.
+
+### Más rápida
+- **La pantalla ya no salta al abrir** (Lighthouse: CLS de 0,33 a 0,01): solo se ve Inicio mientras
+  carga y el contenido aparece completo de una vez.
+- Los módulos se precargan en paralelo (`modulepreload`). Rendimiento en Lighthouse: de 79 a 95.
+
+### Para publicar sin olvidos
+- `npm run release -- x.y.z` cambia la versión en los 4 archivos y rehace `APP_SHELL` y los
+  `modulepreload` desde los archivos reales; una prueba falla si algo quedó desactualizado.
+- GitHub Actions corre todo **cada mañana** además de en cada cambio, revisa el sitio publicado y
+  mide con Lighthouse (presupuestos en `lighthouserc.json`).
+
+### Pruebas y documentos
+- Pruebas nuevas: copia en la nube (script, servicio y navegador), pantallas migradas, reportes y
+  Power BI (ramas cubiertas de reportes.js: 67 % → 100 %; exportacion.js: 78 % → 92 %).
+- Corregido: el calendario de Power BI se estiraba hasta fechas de movimientos pendientes o
+  descartados, que no se exportan.
+- Capturas en el README (`npm run capturas`, con datos inventados). Arquitectura y seguridad al
+  día; lo histórico pasó a `docs/historia/` y se retiraron las notas internas de `delegacion/`.
 
 ## 6.2.1
 ### Entrar con huella (Android)
