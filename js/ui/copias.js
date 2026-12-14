@@ -27,6 +27,7 @@ import {
   DIAS_COPIA_NUBE,
 } from '../services/copia_nube.js';
 import { registrar } from '../services/registro.js';
+import { listaVencimientos, tocaEnviarAvisos, enviarAvisos } from '../services/avisos.js';
 
 const DIAS_POSPONER = 7;
 // Tras un fallo de la copia automática, no se reintenta en cada apertura de la app.
@@ -162,12 +163,77 @@ export function crearCopiasUI(ctx) {
   /** Copia semanal y revisión mensual, sin preguntar, si toca y hay conexión. */
   async function copiaAutomatica() {
     const settings = ctx.datos().settings;
+    sincronizarAvisos();
     if (navigator.onLine === false || !settings.copiaNube) return;
     const conf = settings.copiaNube;
     if (tocaCopiaNube(settings) && !esperandoTrasFallo(conf.ultimoError, conf.ultimoIntento))
       await copiarANube();
     if (tocaVerificar(settings) && !esperandoTrasFallo(conf.errorVerificacion, conf.intentoVerificacion))
       await verificarNube();
+  }
+
+  /* ---------- Avisos de CDT por correo (6.4) ---------- */
+  let enviandoAvisos = false;
+  async function sincronizarAvisos({ forzar = false } = {}) {
+    const datos = ctx.datos();
+    const settings = datos.settings;
+    const activos = !!settings.avisosCdt?.activos;
+    const lista = activos ? listaVencimientos(datos, diaBogota()) : [];
+    if (enviandoAvisos || !conectado() || navigator.onLine === false) return;
+    if (!forzar && !tocaEnviarAvisos(settings, lista)) return;
+    // Tras un fallo no se reintenta en cada pintado: espera 6 h (o a que el usuario toque el interruptor).
+    if (!forzar && esperandoTrasFallo(settings.avisosCdt?.error, settings.avisosCdt?.intento)) return;
+    enviandoAvisos = true;
+    try {
+      await enviarAvisos({ cliente: clienteNube(), settings, lista });
+    } catch (err) {
+      settings.avisosCdt = { ...settings.avisosCdt, error: explicar(err), intento: new Date().toISOString() };
+      registrar(datos.log, 'error', `Avisos de CDT: ${settings.avisosCdt.error}`);
+    } finally {
+      enviandoAvisos = false;
+      await ctx.guardar().catch(() => {});
+      ctx.renderAll();
+    }
+  }
+  let avisosProgramados = null;
+  // Tras cualquier cambio (un CDT nuevo, editado o borrado) se revisa en 2 s si hay que avisar.
+  const programarAvisos = () => {
+    clearTimeout(avisosProgramados);
+    avisosProgramados = setTimeout(() => sincronizarAvisos(), 2000);
+  };
+
+  function renderAvisos() {
+    const caja = document.getElementById('vistaAvisosCdt');
+    if (!caja) return;
+    const settings = ctx.datos().settings;
+    const a = settings.avisosCdt ?? {};
+    caja.hidden = !conectado();
+    if (caja.hidden) return;
+    const interruptor = h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      id: 'avisosCdtSwitch',
+      checked: !!a.activos,
+      'aria-label': 'Avisarme por correo cuando venza un CDT',
+      onchange: accion(async (e) => {
+        settings.avisosCdt = { ...a, activos: e.target.checked };
+        await ctx.guardar();
+        // Al apagarlos se manda una lista vacía: el script deja de avisar.
+        await sincronizarAvisos({ forzar: true });
+      }),
+    });
+    const proximos = listaVencimientos(ctx.datos(), diaBogota());
+    const desc = a.error
+      ? h('div', { class: 'desc texto-alerta', role: 'alert' }, `No se pudo avisar al script: ${a.error}`)
+      : h(
+          'div',
+          { class: 'desc' },
+          a.activos
+            ? `Te llega un correo a 7 días, 1 día y el mismo día. ${proximos.length ? `Próximo: ${proximos[0].nombre}, ${fechaCorta(`${proximos[0].fecha}T12:00:00-05:00`)}.` : 'Ahora no tienes CDT por vencer.'} Al script solo van el nombre y la fecha, nunca montos.`
+            : 'Tu script de Google te escribe cuando un CDT está por vencer, aunque no abras la app.',
+        );
+    montar(caja, h('div', {}, h('div', { class: 'lbl' }, 'Avisos de CDT por correo'), desc), interruptor);
+    if (a.activos) programarAvisos();
   }
 
   const fechaCorta = (iso) =>
@@ -457,6 +523,7 @@ export function crearCopiasUI(ctx) {
     iniciar,
     renderRecordatorio,
     renderNube,
+    renderAvisos,
     estadoAlmacenamiento: () => almacenamiento,
     pedirAlmacenamientoPermanente,
   };

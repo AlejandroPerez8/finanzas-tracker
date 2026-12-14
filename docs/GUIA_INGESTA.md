@@ -46,6 +46,13 @@ en la pestaña "Copias" de la misma hoja. No pide ningún permiso nuevo a Google
 guardadas**, escribe la frase y elige **Restaurar**. Conserva la conexión con el script del celular
 nuevo.
 
+## 5c. Avisos de CDT por correo (6.4)
+En **Más > Recordatorios y copias**, activa **Avisos de CDT por correo**. Desde ese momento tu script
+te escribe a 7 días, 1 día y el mismo día de cada vencimiento, aunque no abras la app. Al script
+solo llegan el nombre del CDT y la fecha. Si quieres los avisos en otro correo, agrega en Apps
+Script la propiedad `CORREO_AVISOS` (Configuración del proyecto > Propiedades de la secuencia de
+comandos).
+
 ## 6. Problemas comunes
 - **"Token incorrecto":** se copió mal o se rotó.
 - **"El script respondió una página":** esa no es la URL del despliegue. Debe terminar en `/exec`.

@@ -43,6 +43,7 @@ const APP_SHELL = [
   './js/parsers/bancolombia/patrones.json',
   './js/parsers/bancolombia/texto.js',
   './js/parsers/registry.js',
+  './js/services/avisos.js',
   './js/services/backup.js',
   './js/services/biometria.js',
   './js/services/categorizacion.js',

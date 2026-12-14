@@ -1023,6 +1023,37 @@ prueba('escalera de CDT: simula, cabe en 320 px y registra los CDT', async () =>
   await contexto.close();
 });
 
+prueba('avisos de CDT por correo: el script recibe nombre y fecha, nunca montos', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  estado.avisos = null;
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#invFormToggle');
+  await p.fill('#invEntity', 'Banco Aviso');
+  await p.fill('#invAmount', '4321000');
+  await p.fill('#invRate', '9.75');
+  await p.fill('#invTerm', '3');
+  await p.click('#addInvBtn');
+  await p.waitForSelector('.inv-card');
+  await tab(p, 'Más');
+  assert.equal(await p.locator('#vistaAvisosCdt').isHidden(), true, 'sin script no se ofrece');
+  await p.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await p.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await p.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await p.check('#avisosCdtSwitch');
+  await p.waitForFunction(() => document.querySelector('#vistaAvisosCdt')?.textContent.includes('Próximo: Banco Aviso'));
+  for (let i = 0; i < 50 && !estado.avisos?.length; i++) await p.waitForTimeout(100);
+  assert.equal(estado.avisos.length, 1);
+  assert.deepEqual(Object.keys(estado.avisos[0]).sort(), ['fecha', 'id', 'nombre']);
+  assert.equal(estado.avisos[0].nombre, 'Banco Aviso');
+  assert.ok(!JSON.stringify(estado.avisos).includes('4321000') && !JSON.stringify(estado.avisos).includes('9.75'));
+  // Al apagarlos, el script recibe una lista vacía.
+  await p.uncheck('#avisosCdtSwitch');
+  for (let i = 0; i < 50 && estado.avisos.length; i++) await p.waitForTimeout(100);
+  assert.deepEqual(estado.avisos, []);
+  await contexto.close();
+});
+
 prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro celular', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   estado.copias = [];

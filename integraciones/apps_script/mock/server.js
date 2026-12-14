@@ -35,6 +35,8 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
     ultimaCaptura: new Date().toISOString(),
     // Copias cifradas (6.3), como la pestaña "Copias" de Code.gs.
     copias: [],
+    // Avisos de CDT (6.4): lo último que mandó la app.
+    avisos: null,
   };
   const MAX_COPIAS = 4;
   const RE_NOMBRE_COPIA = /^finanzas-\d{4}-\d{2}-\d{2}\.cifrado\.json$/;
@@ -129,6 +131,11 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
       return { ok: true, id, nombre: q.nombre, bytes: contenido.length, guardadas: estado.copias.length };
     }
     if (accion === 'backup_list') return { ok: true, copias: resumenCopias() };
+    if (accion === 'avisos_put') {
+      if (!Array.isArray(q.vencimientos)) return { ok: false, error: 'bad_request' };
+      estado.avisos = q.vencimientos.map(({ id, nombre, fecha }) => ({ id, nombre, fecha }));
+      return { ok: true, guardados: estado.avisos.length };
+    }
     if (accion === 'backup_get') {
       const copia = estado.copias.find((c) => c.id === q.id);
       return copia
