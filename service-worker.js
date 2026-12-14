@@ -1,5 +1,5 @@
 // Offline primero: la app completa queda en caché. VERSION y APP_SHELL los escribe "npm run release -- x.y.z".
-const VERSION = '6.3.0';
+const VERSION = '6.4.0';
 const CACHE_NAME = `finanzas-tracker-${VERSION}`;
 const APP_SHELL = [
   './',
@@ -25,6 +25,18 @@ const APP_SHELL = [
   './js/domain/programados.js',
   './js/domain/salud.js',
   './js/domain/tarjetas.js',
+  './js/pantallas/ajustes.js',
+  './js/pantallas/base.js',
+  './js/pantallas/bolsillos.js',
+  './js/pantallas/cdt.js',
+  './js/pantallas/cuentas.js',
+  './js/pantallas/edicion.js',
+  './js/pantallas/historial.js',
+  './js/pantallas/metas.js',
+  './js/pantallas/movimientos.js',
+  './js/pantallas/registro.js',
+  './js/pantallas/reportes.js',
+  './js/pantallas/resumen.js',
   './js/parsers/bancolombia/comun.js',
   './js/parsers/bancolombia/email.js',
   './js/parsers/bancolombia/patrones.json',

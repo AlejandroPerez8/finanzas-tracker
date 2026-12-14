@@ -58,7 +58,8 @@ finanzas-tracker/
 ├── css/                    tokens y base (styles.css) y componentes (componentes.css)
 ├── fonts/                  tipografía Manrope servida por la app
 ├── js/
-│   ├── app.js              pantallas originales (cuentas, ahorro, historial, reportes), armadas con dom.js
+│   ├── app.js              arranque y renderAll
+│   ├── pantallas/          pantallas originales, una por archivo (cuentas, metas, CDT, historial...)
 │   ├── db.js               IndexedDB con respaldo en localStorage
 │   ├── domain/             reglas de dinero puras: montos, fechas, tarjetas, deudas, presupuesto, salud, análisis
 │   ├── parsers/            reconocimiento de mensajes; formatos en bancolombia/patrones.json

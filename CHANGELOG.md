@@ -1,5 +1,8 @@
 # Cambios
 
+## 6.4.0
+(en construcción)
+
 ## 6.3.0
 ### Copia automática en tu Google
 - **Cada 7 días la app guarda sola una copia cifrada** en la pestaña "Copias" de la hoja privada del
