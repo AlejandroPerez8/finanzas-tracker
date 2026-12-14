@@ -9,9 +9,12 @@
 
 import { exportable, cifrar, descifrar, estaCifrado, validarCopia } from './backup.js';
 import { diaBogota } from '../domain/fechas.js';
+import { migrar } from './migraciones.js';
 
 export const MIN_FRASE = 12;
 export const DIAS_COPIA_NUBE = 7;
+// Una copia que nunca se ha intentado abrir no es una copia: cada 30 días se baja y se revisa.
+export const DIAS_VERIFICACION = 30;
 const RE_NOMBRE = /^finanzas-\d{4}-\d{2}-\d{2}\.cifrado\.json$/;
 
 /** Nombre del archivo de la copia de un día (una por día: la del mismo día se reemplaza). */
@@ -83,4 +86,33 @@ export async function bajarCopia(cliente, id, frase) {
   }
   if (!estaCifrado(paquete)) throw new Error('La copia guardada no está cifrada');
   return validarCopia(await descifrar(paquete, frase));
+}
+
+/** ¿Toca revisar que la última copia se puede abrir? (nunca revisada, o hace 30 días o más). */
+export function tocaVerificar(settings, ahora = new Date()) {
+  if (!copiaNubeLista(settings) || !settings.copiaNube.ultima) return false;
+  const verificada = Date.parse(settings.copiaNube.verificada?.fecha ?? '');
+  return !Number.isFinite(verificada) || ahora - verificada >= DIAS_VERIFICACION * 86400000;
+}
+
+/**
+ * Baja la copia más reciente, la descifra con la frase guardada y la valida, sin tocar los datos.
+ * Anota el resultado en settings.copiaNube.verificada; si falla, lanza el error (y no lo anota).
+ */
+export async function verificarUltimaCopia({ cliente, datos, ahora = new Date() }) {
+  const conf = datos.settings.copiaNube;
+  validarFrase(conf?.frase);
+  const [ultima] = await listarCopias(cliente);
+  if (!ultima) throw new Error('No hay ninguna copia guardada para revisar');
+  // Igual que al restaurar: se descifra, se valida y se migra (en una copia, sin tocar los datos).
+  const { datos: abierta } = migrar(structuredClone(await bajarCopia(cliente, ultima.id, conf.frase)));
+  const verificada = {
+    fecha: ahora.toISOString(),
+    nombre: ultima.nombre,
+    movimientos: abierta.transactions.length,
+    cuentas: abierta.accounts.length,
+  };
+  conf.verificada = verificada;
+  delete conf.errorVerificacion;
+  return verificada;
 }

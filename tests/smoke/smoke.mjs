@@ -5,7 +5,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { crearMock, TOKEN_MOCK } from '../../integraciones/apps_script/mock/server.js';
 import { datosReales } from '../fixtures/datos-reales.mjs';
@@ -20,7 +20,9 @@ function buscarChromium() {
   return join(base, carpeta, 'chrome-linux64/chrome');
 }
 
-const { servidor, estado } = crearMock({ servirApp: true });
+// SMOKE_RAIZ=dist prueba la versión minificada que se publica (npm run build).
+const RAIZ_APP = process.env.SMOKE_RAIZ ? resolve(process.env.SMOKE_RAIZ) : undefined;
+const { servidor, estado } = crearMock({ servirApp: true, raiz: RAIZ_APP });
 await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${servidor.address().port}/`;
 const navegador = await chromium.launch({ executablePath: buscarChromium() });
@@ -984,6 +986,76 @@ prueba('bolsillo, meta, CDT, edición y reportes se arman sin HTML (también rep
   await contexto.close();
 });
 
+prueba('escalera de CDT: simula, cabe en 320 px y registra los CDT', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  await p.setViewportSize({ width: 320, height: 760 });
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#escaleraDetalle summary');
+  await p.fill('#escMonto', '10000000');
+  await p.click('#escSimular');
+  await p.waitForSelector('text=Escribe la tasa EA a 3 meses');
+  const tasas = { 3: '8.5', 6: '9.2', 9: '9.6', 12: '10' };
+  for (const [plazo, tasa] of Object.entries(tasas)) await p.fill(`#escTasas input[data-plazo="${plazo}"]`, tasa);
+  await p.click('#escSimular');
+  await p.waitForSelector('.tabla-escalera tbody tr');
+  assert.equal(await p.locator('.tabla-escalera tbody tr').count(), 4);
+  assert.match(await p.locator('#escResultado').textContent(), /Cada 3 meses se libera un CDT/);
+  const ancho = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  assert.ok(ancho[0] <= ancho[1], `sin scroll horizontal: ${ancho}`);
+  // Cambiar el intervalo conserva las tasas ya escritas de los plazos que se repiten.
+  await p.selectOption('#escIntervalo', '6');
+  assert.equal(await p.inputValue('#escTasas input[data-plazo="12"]'), '10');
+  await p.selectOption('#escIntervalo', '3');
+  await p.click('#escSimular');
+  await p.click('#escRegistrar');
+  await p.click('#confirmOkBtn');
+  await p.waitForFunction(() => document.querySelectorAll('.inv-card').length === 4);
+  const d = await datos(p);
+  assert.deepEqual(
+    d.investments.map((i) => [i.termMonths, i.amount, i.rate]),
+    [
+      [3, 2500000, 8.5],
+      [6, 2500000, 9.2],
+      [9, 2500000, 9.6],
+      [12, 2500000, 10],
+    ],
+  );
+  assert.deepEqual(d.settings.escalera.tasas, { 3: 8.5, 6: 9.2, 9: 9.6, 12: 10 }, 'recuerda las tasas');
+  await contexto.close();
+});
+
+prueba('avisos de CDT por correo: el script recibe nombre y fecha, nunca montos', async () => {
+  const { pagina: p, contexto } = await nuevaPagina();
+  estado.avisos = null;
+  await p.goto(BASE);
+  await tab(p, 'Ahorro');
+  await p.click('#invFormToggle');
+  await p.fill('#invEntity', 'Banco Aviso');
+  await p.fill('#invAmount', '4321000');
+  await p.fill('#invRate', '9.75');
+  await p.fill('#invTerm', '3');
+  await p.click('#addInvBtn');
+  await p.waitForSelector('.inv-card');
+  await tab(p, 'Más');
+  assert.equal(await p.locator('#vistaAvisosCdt').isHidden(), true, 'sin script no se ofrece');
+  await p.locator('#vistaAjustesIngesta input[type=url]').fill(`${BASE}exec`);
+  await p.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
+  await p.getByRole('button', { name: 'Probar conexión y activar' }).click();
+  await p.check('#avisosCdtSwitch');
+  await p.waitForFunction(() => document.querySelector('#vistaAvisosCdt')?.textContent.includes('Próximo: Banco Aviso'));
+  for (let i = 0; i < 50 && !estado.avisos?.length; i++) await p.waitForTimeout(100);
+  assert.equal(estado.avisos.length, 1);
+  assert.deepEqual(Object.keys(estado.avisos[0]).sort(), ['fecha', 'id', 'nombre']);
+  assert.equal(estado.avisos[0].nombre, 'Banco Aviso');
+  assert.ok(!JSON.stringify(estado.avisos).includes('4321000') && !JSON.stringify(estado.avisos).includes('9.75'));
+  // Al apagarlos, el script recibe una lista vacía.
+  await p.uncheck('#avisosCdtSwitch');
+  for (let i = 0; i < 50 && estado.avisos.length; i++) await p.waitForTimeout(100);
+  assert.deepEqual(estado.avisos, []);
+  await contexto.close();
+});
+
 prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro celular', async () => {
   const { pagina: p, contexto } = await nuevaPagina();
   estado.copias = [];
@@ -1013,6 +1085,16 @@ prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro c
   assert.ok(!guardado.includes('Cuenta Secreta Nube') && !guardado.includes('777000'), 'llega cifrada');
   const d = await datos(p);
   assert.ok(d.settings.copiaNube.ultima && d.settings.ultimaCopia, 'anota la fecha');
+  // Justo después de la primera copia la app la baja y comprueba que se abre.
+  await p.waitForSelector('#vistaCopiaNube >> text=Última copia verificada');
+  assert.equal((await datos(p)).settings.copiaNube.verificada.cuentas, 1);
+  // Si la copia guardada se daña, "Verificar" lo dice.
+  const paquete = JSON.parse(estado.copias[0].contenido);
+  paquete.datos = paquete.datos.slice(0, -8) + 'AAAAAAAA';
+  estado.copias[0].contenido = JSON.stringify(paquete);
+  await p.click('#verificarCopiaNube');
+  await p.waitForSelector('#vistaCopiaNube [role=alert] >> text=No se pudo abrir la última copia');
+  estado.copias[0].contenido = guardado;
   await contexto.close();
 
   // "Otro celular": navegador limpio, sin la frase guardada.

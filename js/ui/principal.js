@@ -11,6 +11,7 @@ import { crearPanelUI } from './panel.js';
 import { crearCopiasUI } from './copias.js';
 import { crearInstalarUI } from './instalar.js';
 import { crearRapidoUI } from './rapido.js';
+import { crearEscaleraUI } from './escalera.js';
 
 const PESTANAS = [
   ['inicio', 'Inicio', 'inicio'],
@@ -171,6 +172,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   const copias = crearCopiasUI(ctx);
   const instalar = crearInstalarUI();
   const rapido = crearRapidoUI(ctx, recursos);
+  const escalera = crearEscaleraUI(ctx);
   ctx.estadoAlmacenamiento = copias.estadoAlmacenamiento;
   const panel = crearPanelUI(ctx, ingesta);
   const nav = crearNavegacion();
@@ -186,6 +188,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
     ojo.setAttribute('aria-label', datos.settings.discreto ? 'Mostrar cifras' : 'Ocultar cifras');
     copias.renderRecordatorio();
     copias.renderNube();
+    copias.renderAvisos();
     instalar.render();
     panel.renderHoy();
     panel.renderPanel();
@@ -230,6 +233,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   });
 
   copias.iniciar();
+  escalera.iniciar();
   instalar.iniciar();
   await panel.exigirPin();
   bloquearAlVolver(panel, () => registrarProgramados(ctx));

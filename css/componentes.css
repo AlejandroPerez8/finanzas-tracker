@@ -1794,3 +1794,29 @@ summary:active {
 .barra-lote {
   margin-bottom: 12px;
 }
+
+/* ---------- Simulador de escalera de CDT (6.4) ---------- */
+.tabla-escalera {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  margin: 12px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.tabla-escalera th,
+.tabla-escalera td {
+  padding: 8px 2px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+.tabla-escalera th:first-child,
+.tabla-escalera td:first-child,
+.tabla-escalera th:nth-child(2),
+.tabla-escalera td:nth-child(2) {
+  text-align: left;
+}
+.tabla-escalera th {
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: var(--muted);
+}

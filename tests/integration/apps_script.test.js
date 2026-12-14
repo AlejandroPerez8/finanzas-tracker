@@ -68,6 +68,7 @@ function cargarScript({ correos = [] } = {}) {
   ]);
   const hoja = crearHoja();
   const hojas = { Ingesta: hoja };
+  const enviados = [];
   const libro = {
     getSheetByName: (n) => hojas[n] ?? null,
     insertSheet: (n) => (hojas[n] = crearHoja([])),
@@ -87,7 +88,11 @@ function cargarScript({ correos = [] } = {}) {
       createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }),
     },
     Utilities: {
-      formatDate: (d) => new Date(d).toISOString(),
+      // Como Apps Script: 'yyyy-MM-dd' da el día en la zona pedida (Bogotá).
+      formatDate: (d, zona, formato) =>
+        formato === 'yyyy-MM-dd'
+          ? new Intl.DateTimeFormat('en-CA', { timeZone: zona }).format(new Date(d))
+          : new Date(d).toISOString(),
       computeDigest: (_a, t) => Array.from(createHash('sha256').update(t).digest()),
       DigestAlgorithm: { SHA_256: 'sha' },
       getUuid: () => crypto.randomUUID(),
@@ -96,7 +101,11 @@ function cargarScript({ correos = [] } = {}) {
     GmailApp: {
       getUserLabelByName: () => ({}),
       createLabel: () => ({}),
-      search: () => [{ getMessages: () => correos, addLabel() {} }],
+      search: (q) =>
+        q === 'in:sent'
+          ? [{ getMessages: () => [{ getFrom: () => 'Yo Mismo <yo@ejemplo.com>' }] }]
+          : [{ getMessages: () => correos, addLabel() {} }],
+      sendEmail: (para, asunto, cuerpo) => enviados.push({ para, asunto, cuerpo }),
     },
     console,
   };
@@ -109,7 +118,7 @@ function cargarScript({ correos = [] } = {}) {
   const correo = (text, receivedAt) => ({
     rowId: ctx.agregarFila_('gmail', `m_${++n}`, new Date(receivedAt), 'bancolombia', text),
   });
-  return { ctx, hoja, hojas, props, post, correo };
+  return { ctx, hoja, hojas, props, post, correo, enviados };
 }
 
 test('Apps Script: ping, pending y ack por POST con el token en el cuerpo', () => {
@@ -315,4 +324,48 @@ test('Apps Script: copias cifradas en trozos, una por día y solo las últimas 4
   );
   assert.equal(s.post({ action: 'backup_list', token: 'x'.repeat(48) }).error, 'unauthorized');
   assert.equal(s.post({ action: 'backup_get', id: 'no-existe-123' }).error, 'not_found');
+});
+
+test('Apps Script: avisos de CDT a 7 días, 1 día y el mismo día, una sola vez cada uno', () => {
+  const s = cargarScript();
+  const r = s.post({
+    action: 'avisos_put',
+    vencimientos: [
+      { id: 'i1', nombre: 'Banco X · escalón 1', fecha: '2026-12-21', monto: 999999 },
+      { id: 'i2', nombre: 'Banco Y', fecha: '2027-03-01' },
+    ],
+  });
+  assert.equal(r.guardados, 2);
+  assert.ok(!s.props.get('AVISOS_CDT').includes('999999'), 'nunca guarda montos');
+  // 14 dic, 8 a. m. en Bogotá: faltan 7 días para el primero.
+  const dia = (d) => new Date(`${d}T08:00:00-05:00`);
+  assert.equal(s.ctx.avisarVencimientos_(dia('2026-12-14')), 1);
+  assert.equal(s.enviados.length, 1);
+  assert.equal(s.enviados[0].para, 'yo@ejemplo.com');
+  assert.match(s.enviados[0].asunto, /Banco X · escalón 1 vence en 7 días/);
+  assert.equal(s.ctx.avisarVencimientos_(dia('2026-12-14')), 0, 'no repite el mismo día');
+  assert.equal(s.ctx.avisarVencimientos_(dia('2026-12-15')), 0, 'a 6 días no avisa');
+  s.ctx.avisarVencimientos_(dia('2026-12-20'));
+  assert.match(s.enviados.at(-1).asunto, /vence mañana/);
+  s.ctx.avisarVencimientos_(dia('2026-12-21'));
+  assert.match(s.enviados.at(-1).asunto, /vence hoy/);
+  assert.equal(s.enviados.length, 3);
+  // Pasado el vencimiento se olvida lo enviado.
+  s.ctx.avisarVencimientos_(dia('2026-12-22'));
+  assert.ok(!s.props.get('AVISOS_ENVIADOS').includes('i1'));
+  // CORREO_AVISOS manda sobre el correo enviado.
+  s.props.set('CORREO_AVISOS', 'otro@ejemplo.com');
+  s.ctx.avisarVencimientos_(dia('2027-02-22'));
+  assert.equal(s.enviados.at(-1).para, 'otro@ejemplo.com');
+
+  assert.equal(s.post({ action: 'avisos_put', vencimientos: 'x' }).error, 'bad_request');
+  assert.equal(
+    s.post({ action: 'avisos_put', vencimientos: [{ id: 'a b', fecha: '2027-01-01' }] }).error,
+    'bad_request',
+  );
+  assert.equal(
+    s.post({ action: 'avisos_put', vencimientos: [] }).guardados,
+    0,
+    'lista vacía apaga los avisos',
+  );
 });

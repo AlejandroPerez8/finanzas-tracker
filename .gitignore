@@ -11,3 +11,4 @@ backups/*.json
 tests/fixtures/bancolombia/reales/
 lighthouse/
 .lighthouseci/
+dist/

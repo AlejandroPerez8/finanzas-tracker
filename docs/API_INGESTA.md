@@ -8,7 +8,7 @@ Base: `https://script.google.com/macros/s/<ID>/exec`. Siempre usar `fetch(url, {
 
 ```
 POST <base>   Content-Type: text/plain;charset=utf-8
-{ "token": "T", "action": "ping" | "pending" | "ack" | "backup_put" | "backup_list" | "backup_get", ... }
+{ "token": "T", "action": "ping" | "pending" | "ack" | "backup_put" | "backup_list" | "backup_get" | "avisos_put", ... }
 ```
 
 `text/plain` evita el preflight de CORS, que Apps Script no responde. **Desde 6.1 no hay modo GET:**
@@ -67,6 +67,16 @@ Se guardan en la pestaña **Copias** de la misma hoja, partidas en trozos de 45.
 celda admite 50.000), con columnas `copiaId, nombre, creada, parte, partes, bytes, datos`. Así no
 hace falta ningún permiso de Google nuevo. Un script anterior a 6.3 responde `bad_request` a estas
 acciones, y la app pide actualizarlo.
+
+## Avisos de CDT (6.4)
+`{ "action": "avisos_put", "vencimientos": [{ "id": "i123", "nombre": "Banco X", "fecha": "2027-03-14" }] }`
+→ `{ "ok": true, "guardados": 1 }`. Reemplaza la lista entera (una vacía apaga los avisos); máximo
+50. Solo se guardan `id`, `nombre` (60 caracteres) y `fecha`: cualquier otro campo se descarta.
+
+El disparador diario de las 3 a. m. (`purgarTexto`) escribe un correo a tu propia cuenta cuando a un
+CDT le faltan 7 días, 1 día o es el día del vencimiento, una sola vez por cada uno. La dirección es
+la propiedad opcional `CORREO_AVISOS` o, si no existe, el remitente de tu último correo enviado: así
+no hace falta el permiso para leer tu perfil. Enviar usa el permiso de Gmail que el script ya tiene.
 
 ## Errores
 `{ "ok": false, "error": "unauthorized" | "bad_request" | "rate_limited" | "internal" | "use_post" | "not_found" | "too_large" | "not_encrypted" }`

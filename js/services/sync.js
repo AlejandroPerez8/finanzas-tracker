@@ -147,6 +147,8 @@ export function crearCliente({
       listar: () => llamar({ action: 'backup_list' }),
       leer: (id) => llamar({ action: 'backup_get', id }),
     },
+    // Avisos de CDT (6.4): reemplaza la lista entera, así que reintentar es seguro.
+    avisos: (vencimientos) => llamar({ action: 'avisos_put', vencimientos }),
   };
 }
 

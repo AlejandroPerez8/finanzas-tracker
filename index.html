@@ -25,6 +25,7 @@
 <link rel="modulepreload" href="./js/domain/analisis.js">
 <link rel="modulepreload" href="./js/domain/categorias.js">
 <link rel="modulepreload" href="./js/domain/deudas.js">
+<link rel="modulepreload" href="./js/domain/escalera.js">
 <link rel="modulepreload" href="./js/domain/fechas.js">
 <link rel="modulepreload" href="./js/domain/money.js">
 <link rel="modulepreload" href="./js/domain/movimientos.js">
@@ -32,10 +33,23 @@
 <link rel="modulepreload" href="./js/domain/programados.js">
 <link rel="modulepreload" href="./js/domain/salud.js">
 <link rel="modulepreload" href="./js/domain/tarjetas.js">
+<link rel="modulepreload" href="./js/pantallas/ajustes.js">
+<link rel="modulepreload" href="./js/pantallas/base.js">
+<link rel="modulepreload" href="./js/pantallas/bolsillos.js">
+<link rel="modulepreload" href="./js/pantallas/cdt.js">
+<link rel="modulepreload" href="./js/pantallas/cuentas.js">
+<link rel="modulepreload" href="./js/pantallas/edicion.js">
+<link rel="modulepreload" href="./js/pantallas/historial.js">
+<link rel="modulepreload" href="./js/pantallas/metas.js">
+<link rel="modulepreload" href="./js/pantallas/movimientos.js">
+<link rel="modulepreload" href="./js/pantallas/registro.js">
+<link rel="modulepreload" href="./js/pantallas/reportes.js">
+<link rel="modulepreload" href="./js/pantallas/resumen.js">
 <link rel="modulepreload" href="./js/parsers/bancolombia/comun.js">
 <link rel="modulepreload" href="./js/parsers/bancolombia/email.js">
 <link rel="modulepreload" href="./js/parsers/bancolombia/texto.js">
 <link rel="modulepreload" href="./js/parsers/registry.js">
+<link rel="modulepreload" href="./js/services/avisos.js">
 <link rel="modulepreload" href="./js/services/backup.js">
 <link rel="modulepreload" href="./js/services/biometria.js">
 <link rel="modulepreload" href="./js/services/categorizacion.js">
@@ -52,6 +66,7 @@
 <link rel="modulepreload" href="./js/ui/combobox.js">
 <link rel="modulepreload" href="./js/ui/copias.js">
 <link rel="modulepreload" href="./js/ui/dom.js">
+<link rel="modulepreload" href="./js/ui/escalera.js">
 <link rel="modulepreload" href="./js/ui/iconos.js">
 <link rel="modulepreload" href="./js/ui/ingesta.js">
 <link rel="modulepreload" href="./js/ui/instalar.js">
@@ -307,6 +322,10 @@
         </div>
         <button class="btn-accent" id="addInvBtn">Registrar CDT</button>
       </div>
+      <details class="detalle" id="escaleraDetalle">
+        <summary>Simular escalera de CDT</summary>
+        <div id="vistaEscalera"></div>
+      </details>
     </div>
   </section>
 
@@ -357,6 +376,7 @@
         </div>
       </div>
       <div class="settings-row sin-borde-inferior columna" id="vistaCopiaNube"></div>
+      <div class="settings-row" id="vistaAvisosCdt"></div>
     </div>
   </section>
 

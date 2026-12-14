@@ -1,5 +1,5 @@
 // Offline primero: la app completa queda en caché. VERSION y APP_SHELL los escribe "npm run release -- x.y.z".
-const VERSION = '6.3.0';
+const VERSION = '6.4.0';
 const CACHE_NAME = `finanzas-tracker-${VERSION}`;
 const APP_SHELL = [
   './',
@@ -18,6 +18,7 @@ const APP_SHELL = [
   './js/domain/analisis.js',
   './js/domain/categorias.js',
   './js/domain/deudas.js',
+  './js/domain/escalera.js',
   './js/domain/fechas.js',
   './js/domain/money.js',
   './js/domain/movimientos.js',
@@ -25,11 +26,24 @@ const APP_SHELL = [
   './js/domain/programados.js',
   './js/domain/salud.js',
   './js/domain/tarjetas.js',
+  './js/pantallas/ajustes.js',
+  './js/pantallas/base.js',
+  './js/pantallas/bolsillos.js',
+  './js/pantallas/cdt.js',
+  './js/pantallas/cuentas.js',
+  './js/pantallas/edicion.js',
+  './js/pantallas/historial.js',
+  './js/pantallas/metas.js',
+  './js/pantallas/movimientos.js',
+  './js/pantallas/registro.js',
+  './js/pantallas/reportes.js',
+  './js/pantallas/resumen.js',
   './js/parsers/bancolombia/comun.js',
   './js/parsers/bancolombia/email.js',
   './js/parsers/bancolombia/patrones.json',
   './js/parsers/bancolombia/texto.js',
   './js/parsers/registry.js',
+  './js/services/avisos.js',
   './js/services/backup.js',
   './js/services/biometria.js',
   './js/services/categorizacion.js',
@@ -47,6 +61,7 @@ const APP_SHELL = [
   './js/ui/combobox.js',
   './js/ui/copias.js',
   './js/ui/dom.js',
+  './js/ui/escalera.js',
   './js/ui/iconos.js',
   './js/ui/ingesta.js',
   './js/ui/instalar.js',

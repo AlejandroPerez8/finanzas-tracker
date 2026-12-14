@@ -39,6 +39,10 @@ const TROZO_COPIA = 45000;
 const MAX_BYTES_COPIA = 15000000;
 const MAX_COPIAS_DEFECTO = 4;
 const RE_NOMBRE_COPIA = /^finanzas-\d{4}-\d{2}-\d{2}\.cifrado\.json$/;
+// Avisos de vencimiento de CDT (6.4): la app manda solo nombre y fecha (nunca montos); el
+// disparador diario escribe un correo a tu propia cuenta a 7 días, 1 día y el mismo día.
+const DIAS_AVISO = [7, 1, 0];
+const MAX_AVISOS = 50;
 const DIAS_ARCHIVO_DEFECTO = 90;
 
 /* ---------- Instalación y mantenimiento (se ejecutan desde el editor) ---------- */
@@ -108,6 +112,7 @@ function despachar_(p) {
   if (p.action === 'backup_put') return accionGuardarCopia_(p);
   if (p.action === 'backup_list') return accionListarCopias_();
   if (p.action === 'backup_get') return accionLeerCopia_(p);
+  if (p.action === 'avisos_put') return accionGuardarAvisos_(p);
   throw new ErrorApi_('bad_request');
 }
 
@@ -303,6 +308,78 @@ function borrarCopias_(hoja, condicion) {
   }
 }
 
+/* ---------- Avisos de vencimiento de CDT ---------- */
+
+/**
+ * Reemplaza la lista de vencimientos. Solo acepta { id, nombre, fecha }: ni montos ni tasas.
+ * Una lista vacía apaga los avisos.
+ */
+function accionGuardarAvisos_(p) {
+  const lista = Array.isArray(p.vencimientos) ? p.vencimientos : null;
+  if (!lista || lista.length > MAX_AVISOS) throw new ErrorApi_('bad_request');
+  const limpios = lista.map(function (v) {
+    const id = String((v && v.id) || '');
+    const fecha = String((v && v.fecha) || '');
+    if (!/^[\w-]{1,40}$/.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new ErrorApi_('bad_request');
+    return { id: id, nombre: String(v.nombre || 'CDT').slice(0, 60), fecha: fecha };
+  });
+  PropertiesService.getScriptProperties().setProperty('AVISOS_CDT', JSON.stringify(limpios));
+  return { ok: true, guardados: limpios.length };
+}
+
+/** Días entre hoy (en Bogotá) y `fecha`. */
+function diasHasta_(fecha, ahora) {
+  const hoy = Utilities.formatDate(ahora || new Date(), ZONA, 'yyyy-MM-dd');
+  return Math.round((Date.parse(fecha + 'T00:00:00Z') - Date.parse(hoy + 'T00:00:00Z')) / 86400000);
+}
+
+/**
+ * Tu dirección sin pedir permisos nuevos: la propiedad CORREO_AVISOS si existe; si no, el
+ * remitente de tu último correo enviado (el script ya puede leer Gmail).
+ */
+function correoAvisos_() {
+  const fija = PropertiesService.getScriptProperties().getProperty('CORREO_AVISOS');
+  if (fija) return fija;
+  const hilos = GmailApp.search('in:sent', 0, 1);
+  if (!hilos.length) return '';
+  const de = hilos[0].getMessages()[0].getFrom();
+  const m = String(de).match(/<([^>]+)>/);
+  return m ? m[1] : String(de).trim();
+}
+
+function avisarVencimientos_(ahora) {
+  const props = PropertiesService.getScriptProperties();
+  const lista = JSON.parse(props.getProperty('AVISOS_CDT') || '[]');
+  const enviados = JSON.parse(props.getProperty('AVISOS_ENVIADOS') || '{}');
+  const hoy = [];
+  lista.forEach(function (v) {
+    const dias = diasHasta_(v.fecha, ahora);
+    const clave = v.id + '|' + v.fecha + '|' + dias;
+    if (DIAS_AVISO.indexOf(dias) >= 0 && !enviados[clave]) hoy.push({ v: v, dias: dias, clave: clave });
+  });
+  // Lo enviado de vencimientos ya pasados se olvida: la propiedad no crece sin límite.
+  Object.keys(enviados).forEach(function (k) {
+    if (diasHasta_(k.split('|')[1], ahora) < 0) delete enviados[k];
+  });
+  if (hoy.length) {
+    const para = correoAvisos_();
+    if (para) {
+      const cuando = function (d) { return d === 0 ? 'hoy' : d === 1 ? 'mañana' : 'en ' + d + ' días'; };
+      const lineas = hoy.map(function (a) { return '• ' + a.v.nombre + ': vence ' + cuando(a.dias) + ' (' + a.v.fecha + ').'; });
+      const primero = hoy.slice().sort(function (a, b) { return a.dias - b.dias; })[0];
+      const asunto = hoy.length === 1
+        ? 'Finanzas: tu CDT ' + primero.v.nombre + ' vence ' + cuando(primero.dias)
+        : 'Finanzas: ' + hoy.length + ' CDT por vencer';
+      GmailApp.sendEmail(para, asunto,
+        lineas.join('\n') + '\n\nDecide si lo renuevas o lo retiras antes de que el banco lo renueve solo.' +
+        '\n\n— Finanzas Tracker (este aviso lo escribe tu propio script de Google).');
+      hoy.forEach(function (a) { enviados[a.clave] = ahoraIso_(); });
+    }
+  }
+  props.setProperty('AVISOS_ENVIADOS', JSON.stringify(enviados));
+  return hoy.length;
+}
+
 /* ---------- Captura de Gmail ---------- */
 
 /**
@@ -421,9 +498,11 @@ function recortarTexto_(texto) {
 }
 
 /** Purga diaria: borra el texto de lo importado con más de N días y archiva lo muy viejo. */
+/** Disparador diario (3 a. m.): limpieza de la hoja y avisos de CDT por vencer. */
 function purgarTexto() {
   purgarTextoViejo_();
   archivarFilas_();
+  avisarVencimientos_();
 }
 
 /**
