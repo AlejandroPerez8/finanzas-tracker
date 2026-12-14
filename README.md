@@ -12,7 +12,8 @@ PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin
 - **Análisis del mes**: cierre estimado del gasto, cada categoría frente a su promedio, próximos pagos de 30 días y evolución del patrimonio neto.
 - **Tema claro y oscuro**, tipografía e iconos propios: no pide nada a servidores externos.
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
-- **Copia automática cifrada** cada semana en tu Google (la misma hoja privada del script de ingesta), para no perder nada si pierdes el celular.
+- **Copia automática cifrada** cada semana en tu Google (la misma hoja privada del script de ingesta), **verificada cada mes**, para no perder nada si pierdes el celular.
+- **Simulador de escalera de CDT** y **avisos por correo** cuando un CDT está por vencer.
 - Seguridad pensada desde el diseño: CSP estricta sin `innerHTML` con datos del usuario, PIN con **Face ID / huella**, modo discreto, verificación DKIM de los correos del banco y copias cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
 
 ## Capturas
@@ -30,7 +31,9 @@ npm start        # App y mock del script en http://localhost:8787/
 npm run check    # Lint, pruebas y cobertura (≥ 85 % en domain y services)
 npm run test:smoke   # Navegador real (ajusta CHROMIUM si hace falta), incluye 320/360/390 px
 npm run test:vivo    # Verificación de punta a punta contra el sitio publicado
-npm run release -- 6.4.0   # Prepara una versión (ver abajo)
+npm run build        # dist/: lo que se publica (empaquetado y minificado)
+SMOKE_RAIZ=dist npm run test:smoke   # Humo contra dist/
+npm run release -- 6.5.0   # Prepara una versión (ver abajo)
 npm run capturas     # Capturas del README con datos inventados
 ```
 Para producción sirve la carpeta en HTTPS (GitHub Pages sirve tal cual).
@@ -106,7 +109,7 @@ del repositorio.
 ## Publicar una versión
 
 ```bash
-npm run release -- 6.4.0      # o --revisar para ver qué cambiaría sin escribir
+npm run release -- 6.5.0      # o --revisar para ver qué cambiaría sin escribir
 ```
 Cambia la versión en `package.json`, `package-lock.json`, `service-worker.js` y `js/ui/panel.js`,
 rehace `APP_SHELL` (lo que la app guarda para abrir sin conexión) y la lista de módulos que
@@ -114,7 +117,8 @@ rehace `APP_SHELL` (lo que la app guarda para abrir sin conexión) y la lista de
 script avisa si falta) y corre `npm run check` y `npm run test:smoke`. Una prueba falla si alguno de
 esos archivos quedó desactualizado, así que no se puede publicar a medias.
 
-En el celular aparece "Hay una versión nueva" → **Actualizar**.
+Al unir a `main`, GitHub Actions (`publicar.yml`) arma `dist/`, corre las pruebas contra él y lo
+publica. En el celular aparece "Hay una versión nueva" → **Actualizar**.
 
 ## Sobre tus datos
 
@@ -126,3 +130,6 @@ celular o borras los datos del navegador, se pierden, salvo que tengas una copia
   ingesta. Google solo ve texto cifrado. Se conservan las 4 más recientes. **Anota la frase**: sin
   ella, la copia no se puede abrir en otro celular.
 - **Copia manual**: descarga un archivo (cifrado si escribes una clave) desde la misma sección.
+
+Cada 30 días la app baja la última copia de tu Google, la descifra y la valida sin tocar tus datos:
+verás "Última copia verificada" o una alerta si algo falla.

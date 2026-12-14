@@ -5,7 +5,7 @@
 import { chromium } from 'playwright-core';
 import { readFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { crearMock, TOKEN_MOCK } from '../../integraciones/apps_script/mock/server.js';
 import { datosReales } from '../fixtures/datos-reales.mjs';
@@ -20,7 +20,9 @@ function buscarChromium() {
   return join(base, carpeta, 'chrome-linux64/chrome');
 }
 
-const { servidor, estado } = crearMock({ servirApp: true });
+// SMOKE_RAIZ=dist prueba la versión minificada que se publica (npm run build).
+const RAIZ_APP = process.env.SMOKE_RAIZ ? resolve(process.env.SMOKE_RAIZ) : undefined;
+const { servidor, estado } = crearMock({ servirApp: true, raiz: RAIZ_APP });
 await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${servidor.address().port}/`;
 const navegador = await chromium.launch({ executablePath: buscarChromium() });

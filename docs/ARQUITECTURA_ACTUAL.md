@@ -1,7 +1,8 @@
 # Arquitectura (6.4)
 
-App web instalable (PWA) sin backend propio y sin paso de compilación: el navegador carga los
-módulos ES tal cual. La historia de cómo se llegó aquí está en [historia/](historia/).
+App web instalable (PWA) sin backend propio. Para programar no hay paso de compilación: el
+navegador carga los módulos ES tal cual (`npm run serve`). Para publicar, `npm run build` empaqueta
+y minifica en `dist/` (ver abajo). La historia de cómo se llegó aquí está en [historia/](historia/).
 
 ## Estructura
 ```
@@ -53,6 +54,15 @@ tests/                unit, integration, smoke (Chrome real) y fixtures
   caracteres en la pestaña "Copias" de su hoja y conserva las 4 más recientes. Ver
   [API_INGESTA](API_INGESTA.md#copias-cifradas-63).
 
+## Publicación (6.4)
+`npm run build` arma `dist/`: `js/app.js` empaquetado con todos sus módulos en un solo archivo
+minificado (esbuild), CSS, `js/tema.js` y el service worker minificados, `index.html` sin
+`modulepreload` y un `APP_SHELL` con solo lo que `dist/` sirve. Con ~60 módulos sueltos el celular
+pedía 60 archivos antes de pintar; empaquetados, Lighthouse pasa de LCP 2,8 s a 2,0 s.
+
+`.github/workflows/publicar.yml` corre las pruebas, arma `dist/`, vuelve a correr las pruebas de
+humo **contra `dist/`** y lo publica en GitHub Pages. Nunca se publica un paquete que no las pase.
+
 ## Versiones
 `npm run release -- x.y.z` escribe la versión en los cuatro archivos que la llevan y rehace
 `APP_SHELL` y los `modulepreload` de `index.html` desde los archivos reales. `tests/unit/release.test.js`
@@ -60,5 +70,5 @@ falla si algo quedó desactualizado.
 
 ## Calidad
 `npm run check` (lint + pruebas con cobertura), `npm run test:smoke` (Chrome, 320 a 390 px) y
-Lighthouse con presupuestos (`lighthouserc.json`). GitHub Actions corre todo en cada cambio y cada
+Lighthouse con presupuestos sobre `dist/` (`lighthouserc.json`). GitHub Actions corre todo en cada cambio y cada
 mañana, y verifica el sitio publicado (`npm run test:vivo`).

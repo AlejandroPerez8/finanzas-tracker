@@ -23,7 +23,7 @@ const TIPOS = {
 export const TOKEN_MOCK = 'token-de-prueba-local-0123456789abcdef';
 
 /** Crea el servidor con estado propio, para que cada prueba quede aislada. */
-export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinuto = Infinity } = {}) {
+export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinuto = Infinity, raiz = RAIZ } = {}) {
   const filas = [];
   let peticiones = 0;
   const estado = {
@@ -178,8 +178,8 @@ export function crearMock({ token = TOKEN_MOCK, servirApp = false, limitePorMinu
     if (!servirApp) return json({ ok: false, error: 'bad_request' }, 404);
     try {
       const ruta = normalize(url.pathname === '/' ? '/index.html' : url.pathname);
-      const archivo = join(RAIZ, ruta);
-      if (!archivo.startsWith(RAIZ) || /(^|\/)\.[^/]/.test(ruta)) throw new Error('fuera de la raíz');
+      const archivo = join(raiz, ruta);
+      if (!archivo.startsWith(raiz) || /(^|\/)\.[^/]/.test(ruta)) throw new Error('fuera de la raíz');
       const contenido = await readFile(archivo);
       res.writeHead(200, { 'content-type': TIPOS[extname(archivo)] ?? 'application/octet-stream' });
       res.end(contenido);

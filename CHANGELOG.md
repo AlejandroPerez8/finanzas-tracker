@@ -1,7 +1,25 @@
 # Cambios
 
 ## 6.4.0
-(en construcción)
+### Nuevo
+- **Simulador de escalera de CDT** (Ahorro > Inversiones): repartes un monto en varios CDT que
+  vencen uno cada 1, 2, 3, 6 o 12 meses, con la tasa de cada plazo. Muestra cuánto recibes en cada
+  vencimiento (neto, con la misma fórmula y retención que los CDT registrados), la tasa promedio y
+  la comparación con poner todo al plazo corto o al largo. Si ya los abriste, los registra.
+- **Avisos de CDT por correo**: tu script de Google te escribe a 7 días, 1 día y el mismo día del
+  vencimiento, aunque no abras la app. Al script solo llegan nombre y fecha; no pide permisos nuevos.
+- **La copia en tu Google se verifica cada 30 días**: la app la baja, la descifra, la valida y la
+  migra en memoria, sin tocar tus datos. "Última copia verificada" o una alerta clara; botón
+  "Verificar" para hacerlo a mano.
+
+### Por dentro
+- **`js/app.js` partido en `js/pantallas/`**, una pantalla por archivo (de 2.451 líneas a 68 en
+  `app.js`). Se movió cada sentencia tal cual y se comprobó que las 127 quedaron idénticas.
+  Prueba nueva que revisa que todo `import` apunte a un archivo y nombre que existan.
+- **Publicación empaquetada y minificada**: `npm run build` arma `dist/` (un solo archivo de JS en
+  vez de ~60 módulos; 434 KB → 222 KB). Lighthouse: LCP 2,8 s → 2,0 s, rendimiento 97–99. Las
+  pruebas en Chrome corren también contra `dist/`, y `publicar.yml` no publica si fallan.
+- Hay que pegar el `Code.gs` nuevo (avisos) y volver a implementarlo.
 
 ## 6.3.0
 ### Copia automática en tu Google
