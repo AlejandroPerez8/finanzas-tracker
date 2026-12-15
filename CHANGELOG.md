@@ -1,5 +1,26 @@
 # Cambios
 
+## 6.5.0
+### Nuevo
+- **Cifrar los datos en este celular** (Ajustes › Seguridad, opcional): todo queda ilegible en el
+  almacenamiento del navegador, incluidos el token del script y la frase de las copias. Se abre
+  con el PIN o, si el celular lo permite (WebAuthn PRF), con la huella. Exige PIN y una copia de
+  las últimas 24 h; al activar se comprueba leyendo y descifrando antes de borrar los respaldos
+  sin cifrar. Quitar el PIN o "Dejar de cifrar" vuelven a guardar sin cifrar.
+- **"Olvidé el PIN"** en la pantalla de datos cifrados: borra los datos de este celular (hay que
+  escribir BORRAR) para recuperarlos desde la copia.
+- Límites explicados en `docs/SEGURIDAD.md`: con un PIN corto el cifrado se puede romper por
+  fuerza bruta fuera del navegador.
+
+### Por dentro
+- `js/services/cifrado_local.js` (clave de datos envuelta por PIN y por huella),
+  `js/ui/desbloqueo.js`, `js/services/freno_pin.js` (freno a intentos compartido).
+- Pruebas nuevas: cifrado (PIN correcto/incorrecto, huella, datos alterados), base de datos
+  cifrada (activar, reabrir, migrar cifrado, borrar) y tres pruebas en Chrome con autenticador
+  virtual con y sin PRF.
+- Documentación: la app ya está publicada en Cloudflare Pages
+  (`finanzas-tracker-5xd.pages.dev`) con cabeceras de seguridad verificadas.
+
 ## 6.4.1
 - **"Enviar correo de prueba"** en Avisos de CDT por correo: el script te escribe en el momento,
   así sabes que los avisos llegan (y si caen en spam) sin esperar a que venza un CDT. Como mucho

@@ -1,6 +1,6 @@
 {
   "name": "finanzas-tracker",
-  "version": "6.4.1",
+  "version": "6.5.0",
   "private": true,
   "type": "module",
   "description": "PWA de finanzas personales con ingesta de Bancolombia y módulo de tarjetas.",

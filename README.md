@@ -2,6 +2,8 @@
 
 PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin backend ni servidor propio. Lo único que sale del celular es una copia **cifrada** (si la activas) hacia tu propia cuenta de Google.
 
+Publicada en **<https://finanzas-tracker-5xd.pages.dev>** (Cloudflare Pages, con cabeceras de seguridad) y, como respaldo, en GitHub Pages.
+
 ## Qué hace
 
 - Cuentas, bolsillos, metas de ahorro y CDT, con saldos que se recalculan solos a partir del historial de movimientos (nada se guarda como número suelto).
@@ -14,7 +16,7 @@ PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin
 - Reportes mensuales con análisis local (sin IA, sin conexión) y exportación lista para Power BI.
 - **Copia automática cifrada** cada semana en tu Google (la misma hoja privada del script de ingesta), **verificada cada mes**, para no perder nada si pierdes el celular.
 - **Simulador de escalera de CDT** y **avisos por correo** cuando un CDT está por vencer.
-- Seguridad pensada desde el diseño: CSP estricta sin `innerHTML` con datos del usuario, PIN con **Face ID / huella**, modo discreto, verificación DKIM de los correos del banco y copias cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
+- Seguridad pensada desde el diseño: CSP estricta sin `innerHTML` con datos del usuario, PIN con **Face ID / huella**, **cifrado opcional de los datos en el celular** (6.5), modo discreto, verificación DKIM de los correos del banco y copias cifradas. Ver [Seguridad](docs/SEGURIDAD.md).
 
 ## Capturas
 

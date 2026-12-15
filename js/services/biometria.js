@@ -6,7 +6,7 @@
  * pública. Al abrir la app pedimos una firma sobre un desafío aleatorio y la comprobamos aquí:
  * desafío, origen, sitio, la marca "usuario verificado" (UV) y la firma misma.
  *
- * Igual que el PIN, es un bloqueo de la pantalla, no cifrado de los datos (docs/SEGURIDAD.md).
+ * Sin el cifrado de 6.5 es un bloqueo de la pantalla; con él y PRF, también abre los datos cifrados.
  * El PIN sigue siendo obligatorio como respaldo: si Face ID falla, se entra con el PIN.
  */
 
@@ -186,9 +186,12 @@ export async function activarBiometria({ nav = navigator, loc = location } = {})
       timeout: 60000,
       attestation: 'none',
       hints: ['client-device'],
+      // PRF: pide que la llave pueda entregar un secreto (sirve para abrir los datos cifrados).
+      extensions: { prf: {} },
     },
   });
   if (!credencial) throw new Error('No se pudo activar');
+  const prf = credencial.getClientExtensionResults?.()?.prf?.enabled === true;
   const r = credencial.response;
   const clave = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
   const alg = typeof r.getPublicKeyAlgorithm === 'function' ? r.getPublicKeyAlgorithm() : ALG_ES256;
@@ -198,9 +201,42 @@ export async function activarBiometria({ nav = navigator, loc = location } = {})
     ...(clave ? { clave: aBase64Url(clave) } : {}),
     alg,
     transportes: transportes?.length ? transportes : TRANSPORTES_LOCALES,
+    ...(prf ? { prf: true } : {}),
     creada: new Date().toISOString(),
   };
 }
+
+/**
+ * Pide la huella y devuelve el secreto PRF de la llave para `salPrf` (base64url). Lanza si el
+ * celular no entrega ese secreto: entonces la huella no puede abrir los datos cifrados.
+ * `guardada` solo necesita { id, transportes }.
+ */
+export async function secretoDeHuella(guardada, salPrf, { nav = navigator, loc = location } = {}) {
+  const asercion = await nav.credentials.get({
+    publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: loc.hostname,
+      allowCredentials: [
+        {
+          type: 'public-key',
+          id: deBase64Url(guardada.id),
+          transports: guardada.transportes ?? TRANSPORTES_LOCALES,
+        },
+      ],
+      userVerification: 'required',
+      timeout: 60000,
+      hints: ['client-device'],
+      extensions: { prf: { eval: { first: deBase64Url(salPrf) } } },
+    },
+  });
+  if (!asercion) throw new Error('Cancelado');
+  const primero = asercion.getClientExtensionResults?.()?.prf?.results?.first;
+  if (!primero) throw new Error('Este celular no permite abrir datos cifrados con la huella');
+  return new Uint8Array(primero);
+}
+
+/** Sal aleatoria para PRF (base64url), una por cifrado. */
+export const nuevaSalPrf = () => aBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Pide Face ID / huella y verifica la firma. Lanza si el usuario cancela o algo no cuadra. */
 export async function desbloquearConBiometria(guardada, { nav = navigator, loc = location } = {}) {

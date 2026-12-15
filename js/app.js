@@ -3,7 +3,8 @@
  * Cada pantalla original vive en js/pantallas/ (una por archivo); las nuevas, en js/ui;
  * las reglas de dinero, en js/domain.
  */
-import { cargar } from './db.js';
+import { cargar, abrirCifrados } from './db.js';
+import { pedirDesbloqueo } from './ui/desbloqueo.js';
 import { migrar } from './services/migraciones.js';
 import { iniciarInterfaz } from './ui/principal.js';
 import { activarCombobox } from './ui/combobox.js';
@@ -46,7 +47,13 @@ export function renderAll() {
 
 (async function init() {
   document.getElementById('txDate').value = hoyKey();
-  const carga = await cargar();
+  let carga = await cargar();
+  const cifrada = Boolean(carga.bloqueado);
+  if (cifrada) {
+    // Datos cifrados: nada se descifra hasta que el PIN o la huella entreguen la clave.
+    const clave = await pedirDesbloqueo(carga.bloqueado);
+    carga = await abrirCifrados(carga.bloqueado, clave);
+  }
   if (carga.error) {
     // Los datos siguen intactos en el dispositivo: se bloquea la escritura y se avisa.
     bloquearGuardado('Guardado bloqueado para proteger tus datos');
@@ -71,6 +78,7 @@ export function renderAll() {
     preguntar: askConfirm,
     uid,
     descargar,
+    yaDesbloqueado: cifrada,
   });
   // iniciarInterfaz ya hizo el primer pintado completo y mostró el contenido.
   activarCombobox();

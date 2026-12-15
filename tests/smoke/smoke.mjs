@@ -112,12 +112,7 @@ prueba('flujo completo: mensaje del script → pendiente → confirmado → ack'
   );
   // Llega "ayer": con fecha fija, la app borraba el texto a los 30 días y la prueba fallaba.
   const ayer = new Date(Date.now() - 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
-  estado.agregar(
-    'gmail',
-    'g3',
-    ayer,
-    'Bancolombia: formato <b>desconocido</b> nunca visto',
-  );
+  estado.agregar('gmail', 'g3', ayer, 'Bancolombia: formato <b>desconocido</b> nunca visto');
 
   await tab(p, 'Más');
   const url = p.locator('#vistaAjustesIngesta input[type=url]');
@@ -917,7 +912,10 @@ prueba('bolsillo, meta, CDT, edición y reportes se arman sin HTML (también rep
   const meta = p.locator('.goal-card').first();
   await meta.waitFor();
   assert.match(await meta.textContent(), /150\.000.*de.*3\.000\.000/s);
-  assert.match(await meta.locator('.goal-plan').textContent(), /Necesitas ahorrar|Vas bien|Ajustado|En riesgo/);
+  assert.match(
+    await meta.locator('.goal-plan').textContent(),
+    /Necesitas ahorrar|Vas bien|Ajustado|En riesgo/,
+  );
   assert.equal(await meta.locator('.goal-progress-fill').evaluate((e) => e.style.width), '5%');
   await meta.locator('details.detalle summary').click();
   await meta.locator('.mini-amt-input').fill('50000');
@@ -996,12 +994,16 @@ prueba('escalera de CDT: simula, cabe en 320 px y registra los CDT', async () =>
   await p.click('#escSimular');
   await p.waitForSelector('text=Escribe la tasa EA a 3 meses');
   const tasas = { 3: '8.5', 6: '9.2', 9: '9.6', 12: '10' };
-  for (const [plazo, tasa] of Object.entries(tasas)) await p.fill(`#escTasas input[data-plazo="${plazo}"]`, tasa);
+  for (const [plazo, tasa] of Object.entries(tasas))
+    await p.fill(`#escTasas input[data-plazo="${plazo}"]`, tasa);
   await p.click('#escSimular');
   await p.waitForSelector('.tabla-escalera tbody tr');
   assert.equal(await p.locator('.tabla-escalera tbody tr').count(), 4);
   assert.match(await p.locator('#escResultado').textContent(), /Cada 3 meses se libera un CDT/);
-  const ancho = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  const ancho = await p.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ]);
   assert.ok(ancho[0] <= ancho[1], `sin scroll horizontal: ${ancho}`);
   // Cambiar el intervalo conserva las tasas ya escritas de los plazos que se repiten.
   await p.selectOption('#escIntervalo', '6');
@@ -1043,12 +1045,16 @@ prueba('avisos de CDT por correo: el script recibe nombre y fecha, nunca montos'
   await p.locator('#vistaAjustesIngesta input[type=password]').fill(TOKEN_MOCK);
   await p.getByRole('button', { name: 'Probar conexión y activar' }).click();
   await p.check('#avisosCdtSwitch');
-  await p.waitForFunction(() => document.querySelector('#vistaAvisosCdt')?.textContent.includes('Próximo: Banco Aviso'));
+  await p.waitForFunction(() =>
+    document.querySelector('#vistaAvisosCdt')?.textContent.includes('Próximo: Banco Aviso'),
+  );
   for (let i = 0; i < 50 && !estado.avisos?.length; i++) await p.waitForTimeout(100);
   assert.equal(estado.avisos.length, 1);
   assert.deepEqual(Object.keys(estado.avisos[0]).sort(), ['fecha', 'id', 'nombre']);
   assert.equal(estado.avisos[0].nombre, 'Banco Aviso');
-  assert.ok(!JSON.stringify(estado.avisos).includes('4321000') && !JSON.stringify(estado.avisos).includes('9.75'));
+  assert.ok(
+    !JSON.stringify(estado.avisos).includes('4321000') && !JSON.stringify(estado.avisos).includes('9.75'),
+  );
   // Correo de prueba: confirma que los avisos llegan sin esperar un vencimiento.
   await p.click('#avisoPruebaBtn');
   await p.waitForSelector('text=Correo de prueba enviado a y***@ejemplo.com');
@@ -1083,7 +1089,9 @@ prueba('copia automática en tu Google: cifrada, semanal y se restaura en otro c
   await p.click('#guardarFraseNube');
   // Al guardar la frase se activa y hace la primera copia sola.
   await p.waitForFunction(() => document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: '));
-  await p.waitForFunction(() => !document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: nunca'));
+  await p.waitForFunction(
+    () => !document.querySelector('#vistaCopiaNube')?.textContent.includes('Última: nunca'),
+  );
   assert.equal(estado.copias.length, 1);
   const guardado = estado.copias[0].contenido;
   assert.ok(!guardado.includes('Cuenta Secreta Nube') && !guardado.includes('777000'), 'llega cifrada');
@@ -1169,8 +1177,180 @@ prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda e
   await contexto.close();
 });
 
+// Lo que queda guardado tal cual en el celular (sin interpretar).
+const crudo = (p) =>
+  p.evaluate(
+    () =>
+      new Promise((res) => {
+        const r = indexedDB.open('finanzas-tracker-db', 1);
+        r.onsuccess = () => {
+          const g = r.result.transaction('kv').objectStore('kv').get('finance-data');
+          g.onsuccess = () => res({ idb: g.result ?? '', ls: localStorage.getItem('finance-data') ?? '' });
+        };
+      }),
+  );
+const sinCopia = () => {
+  const d = datosReales();
+  delete d.settings.ultimaCopia;
+  return JSON.stringify(d);
+};
+const CUENTA = 'Bancolombia Ahorros Nómina Principal';
+
+prueba(
+  'cifrado con PIN: exige copia y PIN, guarda ilegible, abre con PIN y "Olvidé el PIN" borra',
+  async () => {
+    const { pagina: p, contexto } = await nuevaPagina({ acceptDownloads: true });
+    COMPARTIDO.p = p;
+    await p.goto(BASE);
+    await sembrar(p, sinCopia());
+    await tab(p, 'Más');
+    await p.waitForSelector('#vistaAjustes >> text=Activa un PIN para poder cifrar');
+    await p.fill('#vistaAjustes input[placeholder="4 a 8 dígitos"]', '2468');
+    await p.click('#vistaAjustes button:has-text("Activar PIN")');
+
+    // Sin copia reciente no cifra.
+    await p.fill('#pinCifrar', '2468');
+    await p.click('#cifrarDatos');
+    await p.waitForSelector('text=Primero haz una copia');
+    assert.ok((await crudo(p)).idb.includes(CUENTA), 'nada cambió');
+
+    // Con copia descargada, pero con otro PIN, tampoco.
+    const descarga = p.waitForEvent('download');
+    await p.click('#exportBtn');
+    await descarga;
+    await p.waitForSelector('#vistaCifrado:not(:has-text("Necesitas una copia"))');
+    await p.fill('#pinCifrar', '1111');
+    await p.click('#cifrarDatos');
+    await p.waitForSelector('text=Ese no es tu PIN');
+
+    await p.fill('#pinCifrar', '2468');
+    await p.click('#cifrarDatos');
+    await p.waitForSelector('#vistaCifrado >> text=Datos cifrados en este celular. Se abren con tu PIN.');
+    let guardado = await crudo(p);
+    for (const texto of [guardado.idb, guardado.ls]) {
+      assert.ok(texto.includes('finanzas-local-v1'), 'quedó en el formato cifrado');
+      assert.ok(!texto.includes(CUENTA) && !texto.includes('Nequi'), 'sin nombres legibles');
+    }
+
+    // Un cambio después de cifrar se guarda cifrado.
+    await p.check('#vistaAjustes .campo-check input');
+    guardado = await crudo(p);
+    assert.ok(guardado.idb.includes('finanzas-local-v1') && !guardado.idb.includes('"discreto"'));
+
+    // Al abrir: PIN equivocado no entra; el correcto sí, sin pedirlo dos veces.
+    await p.reload();
+    await p.waitForSelector('#overlayPin:not([hidden]) >> text=Tus datos están cifrados');
+    await p.fill('#pinCifrado', '9999');
+    await p.click('#entrarPinCifrado');
+    await p.waitForSelector('#mensajeCifrado >> text=PIN incorrecto');
+    await p.fill('#pinCifrado', '2468');
+    await p.click('#entrarPinCifrado');
+    await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+    await tab(p, 'Ahorro');
+    await p.waitForSelector(`.acc-row >> text=${CUENTA}`);
+
+    // Olvidé el PIN: pide BORRAR y deja la app vacía.
+    await p.reload();
+    await p.click('#olvidePin');
+    await p.click('#borrarCifrados');
+    await p.waitForSelector('#overlayPin >> text=Escribe BORRAR para confirmar');
+    await p.fill('#confirmarBorrado', 'borrar');
+    await Promise.all([p.waitForEvent('load'), p.click('#borrarCifrados')]);
+    await p.waitForFunction(() => document.documentElement.classList.contains('app-lista'));
+    assert.equal(await p.locator('#overlayPin').isHidden(), true, 'sin datos no hay nada que abrir');
+    assert.equal((await crudo(p)).idb.includes(CUENTA), false);
+    await contexto.close();
+  },
+);
+
+for (const conPrf of [true, false]) {
+  prueba(
+    `cifrado + huella ${conPrf ? 'con' : 'sin'} PRF: ${conPrf ? 'la huella abre los datos' : 'avisa y pide el PIN'}`,
+    async () => {
+      const { pagina: p, contexto } = await nuevaPagina({ acceptDownloads: true });
+      COMPARTIDO.p = p;
+      const local = BASE.replace('127.0.0.1', 'localhost');
+      const cdp = await contexto.newCDPSession(p);
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await cdp.send('WebAuthn.enable');
+      const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+          protocol: 'ctap2',
+          ctap2Version: 'ctap2_1',
+          transport: 'internal',
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+          hasPrf: conPrf,
+        },
+      });
+      await p.goto(local);
+      await sembrar(p, sinCopia());
+      await tab(p, 'Más');
+      await p.fill('#vistaAjustes input[placeholder="4 a 8 dígitos"]', '2468');
+      await p.click('#vistaAjustes button:has-text("Activar PIN")');
+      await p.click('#vistaAjustes button:has-text("Entrar con huella o rostro")');
+      await p.waitForSelector('#vistaAjustes button:has-text("Dejar de usar huella o rostro")');
+      const descarga = p.waitForEvent('download');
+      await p.click('#exportBtn');
+      await descarga;
+      // La pantalla se vuelve a pintar tras la copia: escribir antes perdería el PIN.
+      await p.waitForSelector('#vistaCifrado:not(:has-text("Necesitas una copia"))');
+      await p.fill('#pinCifrar', '2468');
+      await p.click('#cifrarDatos');
+      if (conPrf) {
+        await p.waitForSelector('#vistaCifrado >> text=Se abren con tu PIN o huella o rostro');
+        const sobre = JSON.parse((await crudo(p)).idb);
+        assert.ok(sobre.huella?.id && sobre.huella?.salPrf, 'guardó la segunda llave');
+        // Al abrir entra solo con la huella, y los datos están.
+        await p.reload();
+        await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+        await tab(p, 'Ahorro');
+        await p.waitForSelector(`.acc-row >> text=${CUENTA}`);
+        // Si la huella no verifica, el PIN sigue abriendo.
+        await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+        await p.reload();
+        await p.waitForSelector('#overlayPin:not([hidden]) #entrarHuellaCifrado');
+        await p.waitForTimeout(800);
+        assert.equal(await p.locator('#overlayPin').isHidden(), false);
+        await p.fill('#pinCifrado', '2468');
+        await p.click('#entrarPinCifrado');
+        await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+        // Quitar el PIN deja de cifrar y conserva los datos.
+        await tab(p, 'Más');
+        await p.click('#vistaAjustes button:has-text("Quitar PIN")');
+        await p.waitForSelector('#confirmText >> text=dejarán de estar cifrados');
+        await p.click('#confirmOkBtn');
+        await p.waitForSelector('#vistaAjustes >> text=Activa un PIN para poder cifrar');
+        assert.ok((await crudo(p)).idb.includes(CUENTA), 'datos legibles otra vez');
+        await p.reload();
+        await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+      } else {
+        await p.waitForSelector('text=no permite abrirlos con huella o rostro');
+        await p.waitForSelector('#vistaCifrado >> text=Se abren con tu PIN.');
+        await p.waitForSelector('#vistaCifrado button:has-text("Abrir los datos con huella o rostro")');
+        await p.reload();
+        await p.waitForSelector('#overlayPin:not([hidden]) #pinCifrado');
+        assert.equal(
+          await p.locator('#entrarHuellaCifrado').count(),
+          0,
+          'sin PRF no ofrece la huella al abrir',
+        );
+        await p.fill('#pinCifrado', '2468');
+        await p.click('#entrarPinCifrado');
+        await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+      }
+      await contexto.close();
+    },
+  );
+}
+
 let fallos = 0;
+// SMOKE_SOLO=texto corre solo las pruebas cuyo nombre lo contiene (para depurar).
+const SOLO = process.env.SMOKE_SOLO;
 for (const [nombre, fn] of pruebas) {
+  if (SOLO && !nombre.includes(SOLO)) continue;
   try {
     await fn();
     console.log(`✔ ${nombre}`);
