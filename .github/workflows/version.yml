@@ -1,0 +1,42 @@
+name: version
+# Publica la versión en GitHub (etiqueta vX.Y.Z + notas del CHANGELOG) cuando llega a main un
+# package.json con un número nuevo. Sirve para ver qué cambió en cada versión y volver a una
+# anterior si algo sale mal. Si la versión ya existe, no hace nada.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'SHA completo del commit de main que se etiqueta (vacío = el último)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Crear la versión si no existe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version ya está publicada"
+            exit 0
+          fi
+          node scripts/notas_version.mjs "$version" > notas.md
+          gh release create "v$version" --target "$COMMIT" --title "$version" --notes-file notas.md

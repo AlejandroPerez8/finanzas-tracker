@@ -62,6 +62,10 @@ pedía 60 archivos antes de pintar; empaquetados, Lighthouse pasa de LCP 2,8 s a
 
 `.github/workflows/publicar.yml` corre las pruebas, arma `dist/`, vuelve a correr las pruebas de
 humo **contra `dist/`** y lo publica en GitHub Pages. Nunca se publica un paquete que no las pase.
+`.github/workflows/version.yml` crea la versión en GitHub (`vX.Y.Z`) cuando llega a `main` un
+`package.json` con número nuevo, con las notas de esa sección de `CHANGELOG.md`
+(`scripts/notas_version.mjs`). Dependabot actualiza las acciones y las dependencias, y avisa de
+fallas de seguridad conocidas.
 
 ## Versiones
 `npm run release -- x.y.z` escribe la versión en los cuatro archivos que la llevan y rehace

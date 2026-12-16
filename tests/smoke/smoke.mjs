@@ -523,6 +523,21 @@ prueba('modo discreto oculta toda cifra de dinero y el bloqueo con PIN es opaco'
   await p.locator('#overlayPin').waitFor({ state: 'hidden' });
   assert.equal((await datos(p)).settings.pinIteraciones, 600000, 'PIN nuevo con 600.000 iteraciones');
 
+  // El tiempo se elige en Más › Seguridad: con 30 s, 40 s fuera ya bloquea.
+  await tab(p, 'Más');
+  await p.selectOption('#bloqueoSegundos', '30');
+  await p.waitForSelector('text=Tiempo de bloqueo guardado');
+  assert.equal((await datos(p)).settings.bloqueoSegundos, 30);
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 20_000);
+  assert.ok(await p.locator('#overlayPin').isHidden(), '20 s no alcanza');
+  await cambiarVisibilidad('hidden');
+  await cambiarVisibilidad('visible', 40_000);
+  await p.locator('#overlayPin').waitFor({ state: 'visible' });
+  await pin.fill('2580');
+  await pin.press('Enter');
+  await p.locator('#overlayPin').waitFor({ state: 'hidden' });
+
   // Un PIN de antes de 6.2 (200.000 iteraciones, sin pinIteraciones) abre y se rehace con 600.000.
   const legado = await datos(p);
   const { hash, sal } = await p.evaluate(async () => {

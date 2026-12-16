@@ -120,7 +120,10 @@ script avisa si falta) y corre `npm run check` y `npm run test:smoke`. Una prueb
 esos archivos quedó desactualizado, así que no se puede publicar a medias.
 
 Al unir a `main`, GitHub Actions (`publicar.yml`) arma `dist/`, corre las pruebas contra él y lo
-publica. En el celular aparece "Hay una versión nueva" → **Actualizar**.
+publica. En el celular aparece "Hay una versión nueva" → **Actualizar**. Además, `version.yml` publica
+la versión en GitHub (pestaña **Releases**, etiqueta `vX.Y.Z`) con sus notas del CHANGELOG.
+
+La rama `main` está protegida: solo se une un PR si pasan `check`, `smoke` y `lighthouse`.
 
 ## Sobre tus datos
 
