@@ -237,7 +237,7 @@ export async function iniciarInterfaz(interfaz, ctx) {
   instalar.iniciar();
   // Con datos cifrados el PIN ya se pidió para abrirlos: no se pide dos veces.
   if (!ctx.yaDesbloqueado) await panel.exigirPin();
-  bloquearAlVolver(panel, () => registrarProgramados(ctx));
+  bloquearAlVolver(panel, () => registrarProgramados(ctx), ctx);
   // Después del PIN: el aviso nombra el cobro y no debe verse con la app bloqueada.
   await registrarProgramados(ctx);
   // Primer pintado completo y, recién ahí, se muestra el contenido (sin saltos al abrir; ver
@@ -258,18 +258,28 @@ export async function iniciarInterfaz(interfaz, ctx) {
 }
 
 /*
- * En el iPhone la app instalada sigue viva en segundo plano: sin esto, quien tome el teléfono
- * la ve abierta sin PIN. Tras 2 minutos fuera, se vuelve a pedir el PIN (o Face ID).
+ * La app instalada sigue viva en segundo plano: sin esto, quien tome el teléfono la ve abierta
+ * sin PIN. Tras un rato fuera (2 min por defecto; Más › Seguridad lo cambia) se vuelve a pedir el
+ * PIN, la huella o Face ID.
  */
 export const BLOQUEO_FONDO_MS = 2 * 60_000;
-function bloquearAlVolver(panel, alAbrir) {
+/** Opciones de Más › Seguridad, en segundos. El mínimo es 30 s: el aviso de la huella o el
+ * selector de archivos también sacan la app de primer plano y no deben volver a bloquearla. */
+export const OPCIONES_BLOQUEO = [30, 60, 120, 300, 900];
+export function msBloqueo(settings) {
+  const s = Number(settings?.bloqueoSegundos);
+  return OPCIONES_BLOQUEO.includes(s) ? s * 1000 : BLOQUEO_FONDO_MS;
+}
+function bloquearAlVolver(panel, alAbrir, ctx) {
   let oculto = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      oculto = Date.now();
+      // Con el bloqueo ya en pantalla no hay nada que medir.
+      oculto = document.getElementById('overlayPin')?.hidden === false ? null : Date.now();
       return;
     }
-    if (oculto !== null && Date.now() - oculto >= BLOQUEO_FONDO_MS) panel.exigirPin().then(alAbrir);
+    if (oculto !== null && Date.now() - oculto >= msBloqueo(ctx.datos().settings))
+      panel.exigirPin().then(alAbrir);
     oculto = null;
   });
 }

@@ -1,5 +1,18 @@
 # Cambios
 
+## 6.5.1
+### Nuevo
+- **Tiempo de bloqueo a tu gusto** (Más › Seguridad, con PIN activo): volver a pedir el PIN o la
+  huella tras 30 s, 1, 2 (como antes), 5 o 15 minutos fuera de la app. El mínimo es 30 s para que
+  el aviso de la huella o el selector de archivos no vuelvan a bloquearla.
+
+### Repositorio
+- Cada versión nueva que llega a `main` se publica sola en GitHub (Releases, `vX.Y.Z`) con sus
+  notas del CHANGELOG (`.github/workflows/version.yml`, `scripts/notas_version.mjs`).
+- Rama `main` protegida: solo se une un PR si pasan `check`, `smoke` y `lighthouse`.
+- Alertas y actualizaciones de seguridad de Dependabot activadas.
+- Cloudflare Pages retirado: la app vive solo en GitHub Pages.
+
 ## 6.5.0
 ### Arreglado
 - **Android pedía el código del celular en vez de la huella.** Dos causas: la app abría el aviso

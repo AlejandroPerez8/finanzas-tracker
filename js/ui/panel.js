@@ -46,7 +46,7 @@ import {
   alternarProgramado,
 } from '../domain/programados.js';
 
-export const VERSION_APP = '6.5.0';
+export const VERSION_APP = '6.5.1';
 // PBKDF2-SHA256: 600.000 iteraciones (OWASP 2023). Los PIN creados antes de 6.2 usan 200.000 y se
 // rehacen con la cifra nueva la próxima vez que se escriben bien.
 const ITERACIONES_PIN = 600000;
@@ -949,6 +949,24 @@ export function crearPanelUI(ctx, ingesta) {
         }),
       },
     );
+    const bloqueo = selector(
+      [
+        ['30', '30 segundos'],
+        ['60', '1 minuto'],
+        ['120', '2 minutos'],
+        ['300', '5 minutos'],
+        ['900', '15 minutos'],
+      ],
+      String(datos.settings.bloqueoSegundos ?? 120),
+      {
+        id: 'bloqueoSegundos',
+        onchange: accion(async (e) => {
+          datos.settings.bloqueoSegundos = Number(e.target.value);
+          await ctx.guardar();
+          ctx.toast('Tiempo de bloqueo guardado');
+        }),
+      },
+    );
     const tema = selector(
       [
         ['auto', 'Automático (como el celular)'],
@@ -1012,6 +1030,7 @@ export function crearPanelUI(ctx, ingesta) {
               campo('PIN de bloqueo', pin),
               h('button', { class: 'btn-ghost', onclick: guardarPin }, 'Activar PIN'),
             ),
+        datos.settings.pinHash ? campo('Volver a pedir el PIN tras salir de la app por', bloqueo) : null,
         filaBiometria,
         hayBiometria && avisoBiometria() ? h('p', { class: 'nota' }, avisoBiometria()) : null,
         filaCifrado,
