@@ -2,11 +2,11 @@
 - Backend FastAPI opcional: empuje en tiempo real y clave de IA fuera del cliente.
 - ~~Migrar las plantillas de `js/app.js` a `js/ui/dom.js`~~ (6.3) y ~~partirlo por pantalla~~ (6.4: `js/pantallas/`).
 - ~~Copias que no dependan de acordarse~~ (6.3: copia automática cifrada en tu Google).
-- Publicar en Cloudflare Pages para tener cabeceras de seguridad reales (todo listo: [Dominio propio](DOMINIO_PROPIO.md)).
+- ~~Publicar en Cloudflare Pages~~ (descartado en 6.5.1: la app sigue solo en GitHub Pages).
 - ~~Minificar al publicar~~ (6.4: `npm run build`, LCP 2,0 s).
 - ~~Simulador de laddering de CDT~~ (6.4: Ahorro > Simular escalera de CDT).
 - ~~Avisos de vencimiento sin abrir la app~~ (6.4: correo desde tu script).
 - Sugerencia de categoría por IA, una vez exista un backend.
-- ~~WebAuthn además del PIN~~ (6.1: Face ID / huella). El cifrado de la base local se descartó por ahora (ver docs/SEGURIDAD.md): solo tendría sentido con una frase de paso larga, no con el PIN.
+- ~~WebAuthn además del PIN~~ (6.1: Face ID / huella; 6.5: llave de acceso). ~~Cifrado de la base local~~ (6.5, opcional; límites en docs/SEGURIDAD.md).
 - Causación automática de intereses y avance automático de cuotas con extractos.
 - Reconocer más bancos con el mismo registro de parsers.

@@ -8,7 +8,6 @@ y minifica en `dist/` (ver abajo). La historia de cómo se llegó aquí está en
 ```
 index.html            Marcado, sin scripts ni estilos en línea (CSP estricta)
 service-worker.js     Caché para abrir sin conexión; manifiesto e íconos primero a la red
-_headers              Cabeceras de seguridad si se publica en Cloudflare Pages
 css/                  styles.css (tokens y base) y componentes.css
 js/tema.js            Script clásico: tema claro/oscuro antes de pintar, defensa contra iframes
 js/app.js             Arranque y renderAll (68 líneas)

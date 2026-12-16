@@ -11,7 +11,8 @@
   notas del CHANGELOG (`.github/workflows/version.yml`, `scripts/notas_version.mjs`).
 - Rama `main` protegida: solo se une un PR si pasan `check`, `smoke` y `lighthouse`.
 - Alertas y actualizaciones de seguridad de Dependabot activadas.
-- Cloudflare Pages retirado: la app vive solo en GitHub Pages.
+- Cloudflare Pages retirado: la app vive solo en GitHub Pages (después se borraron `_headers` y
+  `docs/DOMINIO_PROPIO.md`).
 
 ## 6.5.0
 ### Arreglado
@@ -80,8 +81,8 @@
 - **`js/app.js` ya no usa `innerHTML`**: cuentas, bolsillos, metas, CDT, historial, edición,
   gráficos y reportes se arman con nodos. El análisis local del mes se guarda como texto, y los
   reportes viejos guardados como HTML se rehacen al abrirlos sin interpretar ese HTML.
-- `_headers` listo para Cloudflare Pages (`frame-ancestors`, HSTS y más) y guía
-  [Dominio propio](docs/DOMINIO_PROPIO.md).
+- `_headers` listo para Cloudflare Pages (`frame-ancestors`, HSTS y más) y guía "Dominio propio"
+  (ambos retirados después de 6.5.1, cuando se descartó Cloudflare).
 - Las pruebas usan una tarjeta y un cajero inventados en lugar de datos que parecían reales.
 
 ### Más rápida
