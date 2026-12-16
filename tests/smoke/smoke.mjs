@@ -1177,6 +1177,69 @@ prueba('Face ID / huella: se activa sobre el PIN, abre la app y si falla queda e
   await contexto.close();
 });
 
+prueba(
+  'Android: la huella espera el toque, crea llave de acceso y avisa si la llave es antigua',
+  async () => {
+    const ANDROID =
+      'Mozilla/5.0 (Linux; Android 15; 24117RK2CG) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+    const { pagina: p, contexto } = await nuevaPagina({ userAgent: ANDROID });
+    COMPARTIDO.p = p;
+    const local = BASE.replace('127.0.0.1', 'localhost');
+    const cdp = await contexto.newCDPSession(p);
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        ctap2Version: 'ctap2_1',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    await p.goto(local);
+    await tab(p, 'Más');
+    await p.fill('#vistaAjustes input[placeholder="4 a 8 dígitos"]', '2468');
+    await p.click('#vistaAjustes button:has-text("Activar PIN")');
+    await p.waitForSelector('#vistaAjustes >> text=una sola vez el código del celular');
+    await p.click('#vistaAjustes button:has-text("Entrar con huella")');
+    await p.waitForSelector('#vistaAjustes button:has-text("Dejar de usar huella")');
+    let bio = (await datos(p)).settings.biometria;
+    assert.equal(bio.tipo, 'llave-acceso');
+    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+    assert.equal(credentials.length, 1);
+    assert.equal(credentials[0].isResidentCredential, true, 'es una llave de acceso (descubrible)');
+    assert.equal(await p.locator('#notaLlaveAntigua').count(), 0);
+
+    // Al abrir, no salta el aviso de Android: espera el toque en "Entrar con huella".
+    await p.reload();
+    await p.waitForSelector('#overlayPin:not([hidden]) #entrarBiometria');
+    await p.waitForTimeout(1000);
+    assert.equal(await p.locator('#overlayPin').isHidden(), false, 'no se lanzó solo');
+    assert.equal(await p.locator('#avisoLlaveAntigua').count(), 0);
+    await p.click('#entrarBiometria');
+    await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+
+    // Una llave de antes de 6.5 (sin "tipo"): se avisa y se puede volver a registrar.
+    const viejos = await datos(p);
+    delete viejos.settings.biometria.tipo;
+    await sembrar(p, JSON.stringify(viejos));
+    await p.waitForSelector('#overlayPin:not([hidden]) #avisoLlaveAntigua');
+    await p.fill('#overlayPin input[type=password]', '2468');
+    await p.click('#overlayPin button:has-text("Entrar con PIN")');
+    await p.waitForFunction(() => document.getElementById('overlayPin').hidden);
+    await tab(p, 'Más');
+    await p.waitForSelector('#notaLlaveAntigua');
+    await p.click('#reRegistrarBiometria');
+    await p.waitForFunction(() => !document.getElementById('notaLlaveAntigua'));
+    bio = (await datos(p)).settings.biometria;
+    assert.equal(bio.tipo, 'llave-acceso');
+    await contexto.close();
+  },
+);
+
 // Lo que queda guardado tal cual en el celular (sin interpretar).
 const crudo = (p) =>
   p.evaluate(

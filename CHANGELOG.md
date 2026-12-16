@@ -1,6 +1,14 @@
 # Cambios
 
 ## 6.5.0
+### Arreglado
+- **Android pedía el código del celular en vez de la huella.** Dos causas: la app abría el aviso
+  de Android apenas arrancaba, sin un toque, y usaba una llave "no descubrible", que en Android
+  va por el camino antiguo de Google Play Services. Ahora en Android el aviso solo se abre al tocar
+  **Entrar con huella**, y la llave nueva es una **llave de acceso** del Administrador de
+  contraseñas de Google (la misma que usa la huella y la que permite abrir los datos cifrados).
+  Si tu huella usa la llave antigua, Más › Seguridad muestra **Volver a registrar huella**.
+
 ### Nuevo
 - **Cifrar los datos en este celular** (Ajustes › Seguridad, opcional): todo queda ilegible en el
   almacenamiento del navegador, incluidos el token del script y la frase de las copias. Se abre
@@ -18,8 +26,6 @@
 - Pruebas nuevas: cifrado (PIN correcto/incorrecto, huella, datos alterados), base de datos
   cifrada (activar, reabrir, migrar cifrado, borrar) y tres pruebas en Chrome con autenticador
   virtual con y sin PRF.
-- Documentación: la app ya está publicada en Cloudflare Pages
-  (`finanzas-tracker-5xd.pages.dev`) con cabeceras de seguridad verificadas.
 
 ## 6.4.1
 - **"Enviar correo de prueba"** en Avisos de CDT por correo: el script te escribe en el momento,

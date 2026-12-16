@@ -2,7 +2,7 @@
 
 PWA de finanzas personales para Colombia. Los datos viven en tu dispositivo: sin backend ni servidor propio. Lo único que sale del celular es una copia **cifrada** (si la activas) hacia tu propia cuenta de Google.
 
-Publicada en **<https://finanzas-tracker-5xd.pages.dev>** (Cloudflare Pages, con cabeceras de seguridad) y, como respaldo, en GitHub Pages.
+Publicada en GitHub Pages: <https://alejandroperez8.github.io/finanzas-tracker/>.
 
 ## Qué hace
 

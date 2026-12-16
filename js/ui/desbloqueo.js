@@ -5,7 +5,7 @@
 import { h, montar } from './dom.js';
 import { claveConPin, borrarTodo } from '../db.js';
 import { abrirConHuella } from '../services/cifrado_local.js';
-import { secretoDeHuella, nombreBiometria } from '../services/biometria.js';
+import { secretoDeHuella, nombreBiometria, pedirAlAbrir } from '../services/biometria.js';
 import { registrarFalloPin, segundosDeEspera, guardarFallosPin } from '../services/freno_pin.js';
 
 const BIO = nombreBiometria();
@@ -155,7 +155,7 @@ export function pedirDesbloqueo(paquete, { caja = document.getElementById('overl
     }
 
     pantalla();
-    if (paquete.huella) conHuella(true);
-    else entrada.focus();
+    if (paquete.huella && pedirAlAbrir()) conHuella(true);
+    else if (!paquete.huella) entrada.focus();
   });
 }

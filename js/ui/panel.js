@@ -33,6 +33,8 @@ import {
   avisoBiometria,
   secretoDeHuella,
   nuevaSalPrf,
+  llaveAntigua,
+  pedirAlAbrir,
 } from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
 import { avisoCaptura } from '../services/sync.js';
@@ -894,7 +896,26 @@ export function crearPanelUI(ctx, ingesta) {
         ? h('p', { class: 'nota' }, `Activa primero un PIN para poder entrar con ${BIO}.`)
         : null
       : datos.settings.biometria
-        ? h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`)
+        ? h(
+            'div',
+            { class: 'formulario' },
+            llaveAntigua(datos.settings.biometria)
+              ? h(
+                  'p',
+                  { class: 'nota', id: 'notaLlaveAntigua' },
+                  `Tu ${BIO} usa una llave antigua: en Android suele pedir el código del celular. ` +
+                    `Vuelve a registrarla para que use la ${BIO}.`,
+                )
+              : null,
+            llaveAntigua(datos.settings.biometria)
+              ? h(
+                  'button',
+                  { class: 'btn-accent', id: 'reRegistrarBiometria', onclick: activarBio },
+                  `Volver a registrar ${BIO}`,
+                )
+              : null,
+            h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`),
+          )
         : hayBiometria
           ? h('button', { class: 'btn-accent', onclick: activarBio }, `Entrar con ${BIO}`)
           : null;
@@ -1178,6 +1199,13 @@ export function crearPanelUI(ctx, ingesta) {
                 `Entrar con ${BIO}`,
               )
             : null,
+          biometria && llaveAntigua(biometria) && !pedirAlAbrir()
+            ? h(
+                'p',
+                { class: 'nota', id: 'avisoLlaveAntigua' },
+                `Si Android te pide el código del celular en vez de la ${BIO}, entra con tu PIN y vuelve a registrar la ${BIO} en Más › Seguridad.`,
+              )
+            : null,
           entrada,
           mensaje,
           h(
@@ -1188,10 +1216,9 @@ export function crearPanelUI(ctx, ingesta) {
         ),
       );
       caja.hidden = false;
-      if (biometria) {
-        // Se intenta solo al abrir; si el navegador exige un toque primero, queda el botón.
-        conBiometria(true);
-      } else entrada.focus();
+      // En iPhone o Mac se intenta solo al abrir. En Android se espera el toque en el botón.
+      if (biometria && pedirAlAbrir()) conBiometria(true);
+      else if (!biometria) entrada.focus();
     });
     return pidiendoPin;
   }

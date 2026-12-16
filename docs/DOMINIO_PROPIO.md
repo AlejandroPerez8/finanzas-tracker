@@ -1,9 +1,8 @@
-# Publicar en Cloudflare Pages
+# Publicar con dominio propio (opcional)
 
-**Desde diciembre de 2026 la app está publicada en <https://finanzas-tracker-5xd.pages.dev>**, con
-las cabeceras de abajo comprobadas. `alejandroperez8.github.io/finanzas-tracker/` sigue publicada
-como respaldo (GitHub Pages no deja enviar cabeceras HTTP, así que allí algunas defensas solo
-existen en JavaScript). En Cloudflare Pages el archivo `_headers` del repositorio activa:
+Hoy la app vive en `alejandroperez8.github.io/finanzas-tracker/`. Funciona bien, pero GitHub Pages
+no deja enviar cabeceras HTTP, así que algunas defensas solo existen en JavaScript. Con Cloudflare
+Pages (gratis) el archivo `_headers` del repositorio activa:
 
 | Cabecera | Para qué |
 |---|---|
@@ -26,15 +25,13 @@ ni la huella activada, ni la app instalada. Por eso, en este orden:
 5. Cuando todo esté bien, desinstala la app vieja. No borres el repositorio: GitHub Pages puede
    seguir publicado como respaldo.
 
-## Cloudflare Pages (cómo quedó configurado)
-1. **Workers & Pages → Crear → Pages → Conectar a Git**, repositorio
-   `AlejandroPerez8/finanzas-tracker`, rama de producción `main`. La app de Cloudflare en GitHub
-   tiene acceso solo a ese repositorio.
-2. Comando de compilación **`npm run build`**, directorio de salida **`dist`** y variable
-   `NODE_VERSION=24` (la misma versión empaquetada y minificada que publica GitHub Actions).
-3. Queda en `https://finanzas-tracker-5xd.pages.dev`. Si compras un dominio, agrégalo en
+## Cloudflare Pages
+1. Crea una cuenta en Cloudflare y entra a **Workers & Pages → Crear → Pages → Conectar a Git**.
+2. Elige `AlejandroPerez8/finanzas-tracker`, rama `main`.
+3. Sin comando de compilación; **directorio de salida: `/`** (la raíz).
+4. Al terminar queda en `https://<proyecto>.pages.dev`. Si compras un dominio, agrégalo en
    **Dominios personalizados**.
-4. Comprueba las cabeceras: en Chrome, F12 → Red → `index.html` → Encabezados de respuesta.
+5. Comprueba las cabeceras: en Chrome, F12 → Red → `index.html` → Encabezados de respuesta.
 
 Cada `git push` a `main` publica solo. GitHub Actions sigue corriendo las pruebas igual.
 
