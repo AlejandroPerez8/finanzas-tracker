@@ -235,7 +235,8 @@ export async function iniciarInterfaz(interfaz, ctx) {
   copias.iniciar();
   escalera.iniciar();
   instalar.iniciar();
-  await panel.exigirPin();
+  // Con datos cifrados el PIN ya se pidió para abrirlos: no se pide dos veces.
+  if (!ctx.yaDesbloqueado) await panel.exigirPin();
   bloquearAlVolver(panel, () => registrarProgramados(ctx));
   // Después del PIN: el aviso nombra el cobro y no debe verse con la app bloqueada.
   await registrarProgramados(ctx);

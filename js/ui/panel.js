@@ -1,5 +1,6 @@
 /** Inicio (hoy, salud, patrimonio), presupuesto, exportes, seguridad, diagnóstico y guía inicial. */
 
+import { leerFallosPin, guardarFallosPin, esperaPin } from '../services/freno_pin.js';
 import { h, s, montar, monto, campo, entradaMonto, selector, vacio, encabezado, seguro } from './dom.js';
 import { aEntero, formatear } from '../domain/money.js';
 import { diaBogota, ultimoDiaMes, textoDias, contar, diasEntre } from '../domain/fechas.js';
@@ -14,7 +15,15 @@ import { indicadoresSalud, ritmoDelMes, puntajeSalud, metaAhorro } from '../doma
 import { proximosCompromisos, patrimonioHistorico } from '../domain/analisis.js';
 import { saldoTarjeta, utilizacion, alertasTarjeta, cicloVigente } from '../domain/tarjetas.js';
 import { tablasPowerBi, archivosCsv } from '../services/exportacion.js';
-import { tamanoDatos } from '../db.js';
+import {
+  tamanoDatos,
+  cifradoActivo,
+  activarCifrado,
+  desactivarCifrado,
+  agregarHuellaCifrado,
+  quitarHuellaCifrado,
+  huellaEnCifrado,
+} from '../db.js';
 import { aBase64, deBase64 } from '../services/backup.js';
 import {
   biometriaDisponible,
@@ -22,6 +31,10 @@ import {
   desbloquearConBiometria,
   nombreBiometria,
   avisoBiometria,
+  secretoDeHuella,
+  nuevaSalPrf,
+  llaveAntigua,
+  pedirAlAbrir,
 } from '../services/biometria.js';
 import { VERSION_ACTUAL } from '../services/migraciones.js';
 import { avisoCaptura } from '../services/sync.js';
@@ -33,38 +46,38 @@ import {
   alternarProgramado,
 } from '../domain/programados.js';
 
-export const VERSION_APP = '6.4.1';
+export const VERSION_APP = '6.5.0';
 // PBKDF2-SHA256: 600.000 iteraciones (OWASP 2023). Los PIN creados antes de 6.2 usan 200.000 y se
 // rehacen con la cifra nueva la próxima vez que se escriben bien.
 const ITERACIONES_PIN = 600000;
 const ITERACIONES_PIN_LEGADO = 200000;
+// Para cifrar se exige una copia de las últimas 24 h: sin PIN, es lo único que recupera los datos.
+const HORAS_COPIA_CIFRAR = 24;
 
-/*
- * Freno a quien prueba PIN al azar: tras 5 fallos, espera de 30 s que se duplica en cada fallo
- * (tope 15 min). Vive en localStorage para que recargar la página no la borre.
+/**
+ * Agrega la huella como llave de los datos cifrados (PRF). Si la llave registrada no entrega el
+ * secreto (creada antes de 6.5), se registra una nueva con PRF y se prueba otra vez.
+ * Devuelve true si quedó vinculada; false si este celular no lo permite.
  */
-const LLAVE_FALLOS_PIN = 'finanzas-pin-fallos';
-const FALLOS_LIBRES = 5;
-export function esperaPin(fallos) {
-  if (fallos < FALLOS_LIBRES) return 0;
-  return Math.min(30_000 * 2 ** (fallos - FALLOS_LIBRES), 15 * 60_000);
-}
-function leerFallosPin() {
+async function vincularHuella(datos) {
+  const intentar = async (llave) => {
+    const salPrf = nuevaSalPrf();
+    const secreto = await secretoDeHuella(llave, salPrf);
+    await agregarHuellaCifrado(datos, secreto, { id: llave.id, transportes: llave.transportes, salPrf });
+    return true;
+  };
   try {
-    const r = JSON.parse(localStorage.getItem(LLAVE_FALLOS_PIN) || '{}');
-    return { fallos: Number(r.fallos) || 0, hasta: Number(r.hasta) || 0 };
-  } catch {
-    return { fallos: 0, hasta: 0 };
+    return await intentar(datos.settings.biometria);
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || datos.settings.biometria?.prf) return false;
   }
+  const nueva = await activarBiometria().catch(() => null);
+  if (!nueva?.prf) return false;
+  datos.settings.biometria = nueva;
+  return intentar(nueva).catch(() => false);
 }
-function guardarFallosPin(r) {
-  try {
-    if (r) localStorage.setItem(LLAVE_FALLOS_PIN, JSON.stringify(r));
-    else localStorage.removeItem(LLAVE_FALLOS_PIN);
-  } catch {
-    // Sin localStorage el freno dura lo que dure la pestaña.
-  }
-}
+export { esperaPin } from '../services/freno_pin.js';
+
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Colores de la composición del patrimonio (distintos entre sí también para daltonismo).
 const COLOR_ACTIVO = { cuentas: '#199E70', bolsillos: '#3987E5', metas: '#C98500', inversiones: '#8A63D2' };
@@ -744,10 +757,18 @@ export function crearPanelUI(ctx, ingesta) {
     const quitarPin = accion(async () => {
       if (
         !(await ctx.preguntar(
-          datos.settings.biometria ? `¿Quitar el PIN? También se apagará ${BIO}.` : '¿Quitar el PIN?',
+          [
+            '¿Quitar el PIN?',
+            datos.settings.biometria ? `También se apagará ${BIO}.` : '',
+            cifradoActivo() ? 'Tus datos dejarán de estar cifrados en este celular.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
         ))
       )
         return;
+      // Sin PIN no hay con qué abrir los datos cifrados: primero se guardan sin cifrar.
+      if (cifradoActivo()) await desactivarCifrado(datos);
       delete datos.settings.pinHash;
       delete datos.settings.pinSal;
       delete datos.settings.pinIteraciones;
@@ -763,22 +784,138 @@ export function crearPanelUI(ctx, ingesta) {
         throw new Error(`No se pudo activar ${BIO}: ${err.message}`);
       }
       await ctx.guardar();
-      ctx.toast(`${BIO} activado: la próxima vez entras con ${BIO}`);
+      if (cifradoActivo()) {
+        const ok = await vincularHuella(datos).catch(() => false);
+        ctx.toast(
+          ok
+            ? `${BIO} activada: abre la app y tus datos cifrados`
+            : `${BIO} activada para volver a la app; al abrirla se pedirá el PIN`,
+        );
+      } else ctx.toast(`${BIO} activado: la próxima vez entras con ${BIO}`);
       ctx.renderAll();
     });
     const quitarBio = accion(async () => {
       delete datos.settings.biometria;
+      await quitarHuellaCifrado(datos);
       await ctx.guardar();
       ctx.toast(`${BIO} desactivado; se sigue pidiendo el PIN`);
       ctx.renderAll();
     });
+    /* ---------- Cifrado de los datos en este celular (6.5) ---------- */
+    const pinCifrar = h('input', {
+      type: 'password',
+      inputmode: 'numeric',
+      maxlength: '8',
+      autocomplete: 'off',
+      placeholder: 'Tu PIN',
+      id: 'pinCifrar',
+      'aria-label': 'Escribe tu PIN para cifrar',
+    });
+    const copiaReciente = () =>
+      Date.now() - Date.parse(datos.settings.ultimaCopia ?? '') < HORAS_COPIA_CIFRAR * 3600_000;
+    const cifrar = accion(async () => {
+      if (!copiaReciente())
+        throw new Error(
+          'Primero haz una copia (Copias › "Copiar ahora" o "Descargar copia"). Si olvidas el PIN, esa copia es la única forma de recuperar tus datos.',
+        );
+      const { pinHash, pinSal, pinIteraciones } = datos.settings;
+      const { hash } = await hashPin(pinCifrar.value, pinSal, pinIteraciones ?? ITERACIONES_PIN_LEGADO);
+      if (hash !== pinHash) throw new Error('Ese no es tu PIN');
+      // Si el guardado está bloqueado (datos que no se pudieron abrir) esto lanza y no se cifra nada.
+      await ctx.guardar();
+      await activarCifrado(datos, pinCifrar.value);
+      pinCifrar.value = '';
+      let conHuella = false;
+      if (datos.settings.biometria) conHuella = await vincularHuella(datos).catch(() => false);
+      ctx.toast(
+        datos.settings.biometria && !conHuella
+          ? `Datos cifrados. Este celular no permite abrirlos con ${BIO}: al abrir la app se pedirá el PIN.`
+          : 'Datos cifrados en este celular',
+      );
+      ctx.renderAll();
+    });
+    const descifrar = accion(async () => {
+      if (
+        !(await ctx.preguntar('¿Dejar de cifrar? Tus datos quedarán guardados sin cifrar en este celular.'))
+      )
+        return;
+      await desactivarCifrado(datos);
+      ctx.toast('Los datos ya no están cifrados');
+      ctx.renderAll();
+    });
+    const reintentarHuella = accion(async () => {
+      if (!(await vincularHuella(datos)))
+        throw new Error(`Este celular no permite abrir los datos con ${BIO}`);
+      ctx.toast(`Listo: ${BIO} abre tus datos cifrados`);
+      ctx.renderAll();
+    });
+    const filaCifrado = !datos.settings.pinHash
+      ? h('p', { class: 'nota' }, 'Activa un PIN para poder cifrar los datos de este celular.')
+      : cifradoActivo()
+        ? h(
+            'div',
+            { class: 'formulario', id: 'vistaCifrado' },
+            h(
+              'p',
+              { class: 'nota' },
+              huellaEnCifrado()
+                ? `🔒 Datos cifrados en este celular. Se abren con tu PIN o ${BIO}.`
+                : '🔒 Datos cifrados en este celular. Se abren con tu PIN.',
+            ),
+            datos.settings.biometria && !huellaEnCifrado()
+              ? h('button', { class: 'btn-ghost', onclick: reintentarHuella }, `Abrir los datos con ${BIO}`)
+              : null,
+            h('button', { class: 'btn-ghost', id: 'descifrarDatos', onclick: descifrar }, 'Dejar de cifrar'),
+          )
+        : h(
+            'div',
+            { class: 'formulario', id: 'vistaCifrado' },
+            h(
+              'p',
+              { class: 'nota' },
+              'Cifrar guarda tus datos ilegibles en este celular; solo tu PIN (o la huella, si el celular lo permite) los abre. ' +
+                'Si olvidas el PIN, solo los recuperas desde una copia.',
+            ),
+            copiaReciente()
+              ? null
+              : h(
+                  'p',
+                  { class: 'nota' },
+                  'Necesitas una copia de hoy (en la nube o descargada) antes de cifrar.',
+                ),
+            campo('Confirma tu PIN', pinCifrar),
+            h(
+              'button',
+              { class: 'btn-ghost', id: 'cifrarDatos', onclick: cifrar },
+              'Cifrar datos en este celular',
+            ),
+          );
     // Face ID va sobre el PIN: si falla o cambias de celular, el PIN sigue abriendo la app.
     const filaBiometria = !datos.settings.pinHash
       ? hayBiometria
         ? h('p', { class: 'nota' }, `Activa primero un PIN para poder entrar con ${BIO}.`)
         : null
       : datos.settings.biometria
-        ? h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`)
+        ? h(
+            'div',
+            { class: 'formulario' },
+            llaveAntigua(datos.settings.biometria)
+              ? h(
+                  'p',
+                  { class: 'nota', id: 'notaLlaveAntigua' },
+                  `Tu ${BIO} usa una llave antigua: en Android suele pedir el código del celular. ` +
+                    `Vuelve a registrarla para que use la ${BIO}.`,
+                )
+              : null,
+            llaveAntigua(datos.settings.biometria)
+              ? h(
+                  'button',
+                  { class: 'btn-accent', id: 'reRegistrarBiometria', onclick: activarBio },
+                  `Volver a registrar ${BIO}`,
+                )
+              : null,
+            h('button', { class: 'btn-ghost', onclick: quitarBio }, `Dejar de usar ${BIO}`),
+          )
         : hayBiometria
           ? h('button', { class: 'btn-accent', onclick: activarBio }, `Entrar con ${BIO}`)
           : null;
@@ -877,13 +1014,16 @@ export function crearPanelUI(ctx, ingesta) {
             ),
         filaBiometria,
         hayBiometria && avisoBiometria() ? h('p', { class: 'nota' }, avisoBiometria()) : null,
-        h(
-          'p',
-          { class: 'nota' },
-          datos.settings.biometria
-            ? `El PIN y ${BIO} evitan miradas casuales; no cifran los datos. Para protegerlos, usa también el bloqueo del celular.`
-            : 'El PIN evita miradas casuales; no cifra los datos. Para protegerlos, usa también el bloqueo del celular.',
-        ),
+        filaCifrado,
+        cifradoActivo()
+          ? null
+          : h(
+              'p',
+              { class: 'nota' },
+              datos.settings.biometria
+                ? `El PIN y ${BIO} evitan miradas casuales; sin cifrar, los datos quedan legibles en el celular. Usa también el bloqueo del celular.`
+                : 'El PIN evita miradas casuales; sin cifrar, los datos quedan legibles en el celular. Usa también el bloqueo del celular.',
+            ),
         campo('Guía inicial', uso),
       ),
       encabezado('Exportar', 'Power BI'),
@@ -1059,6 +1199,13 @@ export function crearPanelUI(ctx, ingesta) {
                 `Entrar con ${BIO}`,
               )
             : null,
+          biometria && llaveAntigua(biometria) && !pedirAlAbrir()
+            ? h(
+                'p',
+                { class: 'nota', id: 'avisoLlaveAntigua' },
+                `Si Android te pide el código del celular en vez de la ${BIO}, entra con tu PIN y vuelve a registrar la ${BIO} en Más › Seguridad.`,
+              )
+            : null,
           entrada,
           mensaje,
           h(
@@ -1069,10 +1216,9 @@ export function crearPanelUI(ctx, ingesta) {
         ),
       );
       caja.hidden = false;
-      if (biometria) {
-        // Se intenta solo al abrir; si el navegador exige un toque primero, queda el botón.
-        conBiometria(true);
-      } else entrada.focus();
+      // En iPhone o Mac se intenta solo al abrir. En Android se espera el toque en el botón.
+      if (biometria && pedirAlAbrir()) conBiometria(true);
+      else if (!biometria) entrada.focus();
     });
     return pidiendoPin;
   }

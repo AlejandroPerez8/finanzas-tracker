@@ -8,6 +8,8 @@ import {
   verificarAsercion,
   nombreBiometria,
   avisoBiometria,
+  llaveAntigua,
+  pedirAlAbrir,
   activarBiometria,
   desbloquearConBiometria,
 } from '../../js/services/biometria.js';
@@ -120,8 +122,11 @@ test('biometría: el nombre que ve el usuario según el equipo', () => {
   // En Android no se promete el rostro: casi ningún rostro de Android sirve para WebAuthn.
   assert.equal(nombreBiometria('Mozilla/5.0 (Linux; Android 15)'), 'huella');
   assert.equal(nombreBiometria('Mozilla/5.0 (X11; Linux x86_64)'), 'huella o rostro');
-  assert.match(avisoBiometria('Mozilla/5.0 (Linux; Android 15)'), /PIN o patrón del celular/);
+  assert.match(avisoBiometria('Mozilla/5.0 (Linux; Android 15)'), /una sola vez el código del celular/);
   assert.equal(avisoBiometria('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), null);
+  // En Android el aviso del sistema solo se abre al tocar el botón (si no, sale directo el código).
+  assert.equal(pedirAlAbrir('Mozilla/5.0 (Linux; Android 15; 24117RK2CG)'), false);
+  assert.equal(pedirAlAbrir('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), true);
 });
 
 test('biometría: la llave se pide al propio celular (sin QR ni "otro dispositivo")', async () => {
@@ -149,6 +154,14 @@ test('biometría: la llave se pide al propio celular (sin QR ni "otro dispositiv
   };
   const guardada = await activarBiometria({ nav, loc });
   assert.deepEqual(opciones.crear.hints, ['client-device']);
+  // Llave de acceso (Administrador de contraseñas de Google en Android), no la llave antigua.
+  assert.equal(opciones.crear.authenticatorSelection.residentKey, 'required');
+  assert.equal(opciones.crear.authenticatorSelection.requireResidentKey, true);
+  assert.equal(opciones.crear.extensions.credProps, true);
+  assert.equal(guardada.tipo, 'llave-acceso');
+  assert.equal(llaveAntigua(guardada), false);
+  assert.equal(llaveAntigua({ id: 'x', transportes: ['internal'] }), true, 'creada antes de 6.5');
+  assert.equal(llaveAntigua(undefined), false);
   assert.equal(opciones.crear.authenticatorSelection.authenticatorAttachment, 'platform');
   assert.deepEqual(guardada.transportes, ['internal', 'hybrid']);
   assert.equal(await desbloquearConBiometria(guardada, { nav, loc }), true);

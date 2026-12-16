@@ -6,7 +6,7 @@
  * pública. Al abrir la app pedimos una firma sobre un desafío aleatorio y la comprobamos aquí:
  * desafío, origen, sitio, la marca "usuario verificado" (UV) y la firma misma.
  *
- * Igual que el PIN, es un bloqueo de la pantalla, no cifrado de los datos (docs/SEGURIDAD.md).
+ * Sin el cifrado de 6.5 es un bloqueo de la pantalla; con él y PRF, también abre los datos cifrados.
  * El PIN sigue siendo obligatorio como respaldo: si Face ID falla, se entra con el PIN.
  */
 
@@ -45,12 +45,25 @@ export function nombreBiometria(agente = globalThis.navigator?.userAgent ?? '') 
 export function avisoBiometria(agente = globalThis.navigator?.userAgent ?? '') {
   if (!/Android/.test(agente)) return null;
   return (
-    'En Android la verificación la hace el sistema, no la app: acepta la huella, y el rostro solo ' +
-    'en celulares con reconocimiento facial de seguridad alta (como los Pixel 8 o posteriores). Si ' +
-    'tu celular no lo tiene, Android pide el PIN o patrón del celular. La dirección que aparece en ' +
-    'ese aviso es la de la app (github.io), no GitHub pidiéndote nada.'
+    'En Android la verificación la hace el sistema, no la app. La llave se guarda en el ' +
+    'Administrador de contraseñas de Google: la primera vez Android puede pedirte una sola vez el ' +
+    'código del celular para protegerla; después usa la huella. El rostro solo cuenta en celulares ' +
+    'con reconocimiento facial de seguridad alta (como los Pixel 8 o posteriores). La dirección que ' +
+    'aparece en el aviso es la de la app (github.io), no GitHub pidiéndote nada.'
   );
 }
+
+/**
+ * ¿Es una llave creada antes de 6.5 (no descubrible)? En Android esas llaves suelen pedir el
+ * código del celular en vez de la huella: conviene volver a registrarla.
+ */
+export const llaveAntigua = (guardada) => Boolean(guardada) && !guardada.tipo;
+
+/**
+ * En Android no se abre el aviso del sistema solo: se espera a que toques "Entrar con huella".
+ * Lanzarlo al abrir la app, sin un toque, hace que Android muestre de una el código del celular.
+ */
+export const pedirAlAbrir = (agente = globalThis.navigator?.userAgent ?? '') => !/Android/.test(agente);
 
 // La llave vive en el propio celular: decirlo evita que Android ofrezca "usar otro dispositivo"
 // (código QR) o un gestor de contraseñas antes de pedir la huella.
@@ -181,14 +194,23 @@ export async function activarBiometria({ nav = navigator, loc = location } = {})
       authenticatorSelection: {
         authenticatorAttachment: 'platform',
         userVerification: 'required',
-        residentKey: 'discouraged',
+        // Llave de acceso (passkey). En Android una llave "no descubrible" va por el camino
+        // antiguo de Google Play Services, que en varios celulares solo pide el código del
+        // celular; la llave de acceso la guarda el Administrador de contraseñas de Google y usa
+        // la huella. También es la que entrega PRF (abrir los datos cifrados con la huella).
+        residentKey: 'required',
+        requireResidentKey: true,
       },
       timeout: 60000,
       attestation: 'none',
       hints: ['client-device'],
+      // PRF: pide que la llave pueda entregar un secreto (sirve para abrir los datos cifrados).
+      extensions: { prf: {}, credProps: true },
     },
   });
   if (!credencial) throw new Error('No se pudo activar');
+  const extensiones = credencial.getClientExtensionResults?.() ?? {};
+  const prf = extensiones.prf?.enabled === true;
   const r = credencial.response;
   const clave = typeof r.getPublicKey === 'function' ? r.getPublicKey() : null;
   const alg = typeof r.getPublicKeyAlgorithm === 'function' ? r.getPublicKeyAlgorithm() : ALG_ES256;
@@ -198,9 +220,44 @@ export async function activarBiometria({ nav = navigator, loc = location } = {})
     ...(clave ? { clave: aBase64Url(clave) } : {}),
     alg,
     transportes: transportes?.length ? transportes : TRANSPORTES_LOCALES,
+    ...(prf ? { prf: true } : {}),
+    // 'llave-acceso' desde 6.5. Sin este campo es una llave antigua (ver llaveAntigua).
+    tipo: extensiones.credProps?.rk === false ? 'local' : 'llave-acceso',
     creada: new Date().toISOString(),
   };
 }
+
+/**
+ * Pide la huella y devuelve el secreto PRF de la llave para `salPrf` (base64url). Lanza si el
+ * celular no entrega ese secreto: entonces la huella no puede abrir los datos cifrados.
+ * `guardada` solo necesita { id, transportes }.
+ */
+export async function secretoDeHuella(guardada, salPrf, { nav = navigator, loc = location } = {}) {
+  const asercion = await nav.credentials.get({
+    publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: loc.hostname,
+      allowCredentials: [
+        {
+          type: 'public-key',
+          id: deBase64Url(guardada.id),
+          transports: guardada.transportes ?? TRANSPORTES_LOCALES,
+        },
+      ],
+      userVerification: 'required',
+      timeout: 60000,
+      hints: ['client-device'],
+      extensions: { prf: { eval: { first: deBase64Url(salPrf) } } },
+    },
+  });
+  if (!asercion) throw new Error('Cancelado');
+  const primero = asercion.getClientExtensionResults?.()?.prf?.results?.first;
+  if (!primero) throw new Error('Este celular no permite abrir datos cifrados con la huella');
+  return new Uint8Array(primero);
+}
+
+/** Sal aleatoria para PRF (base64url), una por cifrado. */
+export const nuevaSalPrf = () => aBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Pide Face ID / huella y verifica la firma. Lanza si el usuario cancela o algo no cuadra. */
 export async function desbloquearConBiometria(guardada, { nav = navigator, loc = location } = {}) {
