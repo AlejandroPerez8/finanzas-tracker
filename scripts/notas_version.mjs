@@ -4,6 +4,7 @@
  * Lo usa el flujo "version" para publicar la versión en GitHub. Falla si la sección no existe:
  * así ninguna versión sale sin explicar qué cambió.
  *   node scripts/notas_version.mjs 6.5.1
+ *   node scripts/notas_version.mjs 6.5.0 --changelog otro/CHANGELOG.md   (el de un commit anterior)
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -28,9 +29,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('Uso: node scripts/notas_version.mjs X.Y.Z');
     process.exit(1);
   }
-  const raiz = new URL('..', import.meta.url);
+  const i = process.argv.indexOf('--changelog');
+  const archivo = i > 0 ? process.argv[i + 1] : new URL('../CHANGELOG.md', import.meta.url);
   try {
-    console.log(notasDe(readFileSync(new URL('CHANGELOG.md', raiz), 'utf8'), version));
+    console.log(notasDe(readFileSync(archivo, 'utf8'), version));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
