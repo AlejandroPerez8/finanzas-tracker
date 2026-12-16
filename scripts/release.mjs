@@ -95,8 +95,11 @@ export function prepararVersion(version, raiz = RAIZ) {
   return cambios;
 }
 
+// Comparación por líneas, sin armar una expresión regular con la versión (CodeQL).
 export const changelogTiene = (version, raiz = RAIZ) =>
-  new RegExp(`^## ${version.replace(/\./g, '\\.')}\\s*$`, 'm').test(leer(raiz, 'CHANGELOG.md'));
+  leer(raiz, 'CHANGELOG.md')
+    .split('\n')
+    .some((linea) => linea.trim() === `## ${version}`);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const version = process.argv[2];

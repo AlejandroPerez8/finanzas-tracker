@@ -16,11 +16,12 @@ test('release: la versión es la misma en todos los archivos', () => {
   const lock = JSON.parse(leer('package-lock.json'));
   assert.equal(lock.version, version, 'package-lock.json');
   assert.equal(lock.packages[''].version, version, 'package-lock.json packages[""]');
-  assert.match(leer('service-worker.js'), new RegExp(`const VERSION = '${version}';`), 'service-worker.js');
-  assert.match(leer('js/ui/panel.js'), new RegExp(`VERSION_APP = '${version}';`), 'panel.js');
-  assert.match(
-    leer('CHANGELOG.md'),
-    new RegExp(`^## ${version.replace(/\./g, '\\.')}$`, 'm'),
+  assert.ok(leer('service-worker.js').includes(`const VERSION = '${version}';`), 'service-worker.js');
+  assert.ok(leer('js/ui/panel.js').includes(`VERSION_APP = '${version}';`), 'panel.js');
+  assert.ok(
+    leer('CHANGELOG.md')
+      .split('\n')
+      .some((l) => l === `## ${version}`),
     'CHANGELOG.md',
   );
 });

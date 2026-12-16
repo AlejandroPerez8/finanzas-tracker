@@ -230,7 +230,7 @@ test('cliente: ping, token incorrecto, reintentos, HTML y tiempo agotado', async
   );
   assert.throws(
     () => crearCliente({ url: 'http://evil.example/exec', token: TOKEN_MOCK }),
-    /script.google.com/,
+    /script\.google\.com/,
   );
   assert.throws(() => crearCliente({ url: e.url, token: 'corto' }), /32/);
 });
