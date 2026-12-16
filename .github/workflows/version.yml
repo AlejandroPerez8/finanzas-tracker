@@ -23,9 +23,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
+      # Se usa el script de esta versión del flujo; la versión y las notas se leen del commit
+      # que se etiqueta (puede ser uno anterior, de antes de que existiera el script).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Crear la versión si no existe
         env:
@@ -33,10 +35,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ inputs.commit || github.sha }}
         run: |
-          version=$(node -p "require('./package.json').version")
+          git cat-file -e "$COMMIT^{commit}"
+          git show "$COMMIT:package.json" > "$RUNNER_TEMP/package.json"
+          git show "$COMMIT:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+          version=$(node -p "require(process.env.RUNNER_TEMP + '/package.json').version")
           if gh release view "v$version" > /dev/null 2>&1; then
             echo "v$version ya está publicada"
             exit 0
           fi
-          node scripts/notas_version.mjs "$version" > notas.md
+          node scripts/notas_version.mjs "$version" --changelog "$RUNNER_TEMP/CHANGELOG.md" > notas.md
           gh release create "v$version" --target "$COMMIT" --title "$version" --notes-file notas.md

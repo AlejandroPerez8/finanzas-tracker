@@ -17,3 +17,17 @@ test('notas de versión: la versión actual del package.json tiene notas', () =>
   const changelog = readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8');
   assert.ok(notasDe(changelog, version).length > 20, `CHANGELOG sin notas para ${version}`);
 });
+
+test('notas de versión: lee el CHANGELOG de otro archivo (versiones anteriores)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { writeFileSync, mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const archivo = join(mkdtempSync(join(tmpdir(), 'notas-')), 'CHANGELOG.md');
+  writeFileSync(archivo, ejemplo);
+  const script = new URL('../../scripts/notas_version.mjs', import.meta.url).pathname;
+  assert.equal(
+    execFileSync('node', [script, '1.0.0', '--changelog', archivo], { encoding: 'utf8' }).trim(),
+    '- A',
+  );
+});
