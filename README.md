@@ -50,7 +50,6 @@ avisa por correo.
 - [Arquitectura](docs/ARQUITECTURA_ACTUAL.md) y [decisiones](docs/DECISIONES.md)
 - [Seguridad](docs/SEGURIDAD.md)
 - [Power BI](docs/EXPORT_POWERBI.md)
-- [Dominio propio](docs/DOMINIO_PROPIO.md) (cabeceras de seguridad reales)
 - [Hoja de ruta](docs/ROADMAP.md), [cambios](CHANGELOG.md) e [historia](docs/historia/)
 
 Los formatos de mensajes se editan en `js/parsers/bancolombia/patrones.json`, sin tocar código.
@@ -75,7 +74,6 @@ finanzas-tracker/
 ├── scripts/                release (versión + APP_SHELL + modulepreload) y capturas
 ├── tests/                  unitarias, integración y humo en navegador
 ├── capturas/               imágenes del README (datos inventados)
-├── _headers                cabeceras de seguridad para Cloudflare Pages (GitHub Pages las ignora)
 ├── lighthouserc.json       presupuestos de velocidad y accesibilidad
 └── docs/                   arquitectura, contrato, seguridad, decisiones; historia/ para lo viejo
 ```

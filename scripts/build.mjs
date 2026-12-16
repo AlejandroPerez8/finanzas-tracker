@@ -15,7 +15,7 @@ import { build, transform } from 'esbuild';
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(RAIZ, 'dist');
 // Lo que el navegador necesita; nada de pruebas, docs, scripts ni node_modules.
-const ARCHIVOS = ['index.html', 'manifest.json', 'service-worker.js', '_headers', '.nojekyll'];
+const ARCHIVOS = ['index.html', 'manifest.json', 'service-worker.js', '.nojekyll'];
 const CARPETAS = ['css', 'icons', 'fonts', 'data'];
 // En la caché sin conexión, del JS solo hacen falta: el paquete, tema.js (script clásico) y los
 // JSON que se leen con fetch.
